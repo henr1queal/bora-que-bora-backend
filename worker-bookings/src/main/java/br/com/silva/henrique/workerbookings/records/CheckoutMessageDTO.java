@@ -1,4 +1,12 @@
 package br.com.silva.henrique.workerbookings.records;
 
-public record CheckoutMessageDTO(String eventId, String seatId, String userId, String credCardData) {
+/** Espelha o payload publicado pelo tickets-api no tópico Kafka "tickets-checkout". */
+public record CheckoutMessageDTO(
+        String orderRequestId,
+        String eventId,
+        String ticketTypeId,
+        String batchId,
+        Integer quantity,
+        String userId,
+        String credCardData) {
 }

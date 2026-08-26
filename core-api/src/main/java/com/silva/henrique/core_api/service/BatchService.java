@@ -1,0 +1,150 @@
+package com.silva.henrique.core_api.service;
+
+import com.silva.henrique.core_api.domain.batch.Batch;
+import com.silva.henrique.core_api.domain.batch.BatchRepository;
+import com.silva.henrique.core_api.domain.batch.BatchStatus;
+import com.silva.henrique.core_api.domain.tickettype.TicketType;
+import com.silva.henrique.core_api.redis.BatchRedisPublisher;
+import com.silva.henrique.core_api.web.dto.BatchInput;
+import com.silva.henrique.core_api.web.dto.BatchOutput;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.springframework.http.HttpStatus.CONFLICT;
+import static org.springframework.http.HttpStatus.NOT_FOUND;
+
+@Service
+public class BatchService {
+
+    private final BatchRepository batchRepository;
+    private final TicketTypeService ticketTypeService;
+    private final BatchRedisPublisher batchRedisPublisher;
+
+    public BatchService(BatchRepository batchRepository, TicketTypeService ticketTypeService,
+                         BatchRedisPublisher batchRedisPublisher) {
+        this.batchRepository = batchRepository;
+        this.ticketTypeService = ticketTypeService;
+        this.batchRedisPublisher = batchRedisPublisher;
+    }
+
+    @Transactional
+    public BatchOutput create(UUID ticketTypeId, UUID currentUserCompanyId, BatchInput input) {
+        TicketType ticketType = ticketTypeService.findOrThrow(ticketTypeId);
+        ticketTypeService.requireOwner(ticketType, currentUserCompanyId);
+
+        boolean sequenceTaken = batchRepository.findByTicketTypeIdOrderBySequenceAsc(ticketTypeId).stream()
+                .anyMatch(b -> b.getSequence() == input.sequence());
+        if (sequenceTaken) {
+            throw new ResponseStatusException(CONFLICT, "Já existe um lote com essa sequência para este tipo de ingresso.");
+        }
+
+        Batch batch = new Batch(ticketTypeId, input.name(), input.sequence(), input.price(),
+                input.quantityTotal(), input.startsAt(), input.endsAt());
+
+        boolean hasActiveBatch = batchRepository
+                .findFirstByTicketTypeIdAndStatusOrderBySequenceAsc(ticketTypeId, BatchStatus.ACTIVE)
+                .isPresent();
+
+        if (!hasActiveBatch) {
+            batch.activate();
+        }
+
+        batchRepository.save(batch);
+
+        if (!hasActiveBatch) {
+            batchRedisPublisher.publishActiveBatch(batch);
+        }
+
+        return toOutput(batch);
+    }
+
+    public List<BatchOutput> listByTicketType(UUID ticketTypeId, UUID currentUserCompanyId) {
+        TicketType ticketType = ticketTypeService.findOrThrow(ticketTypeId);
+        ticketTypeService.requireOwner(ticketType, currentUserCompanyId);
+
+        return batchRepository.findByTicketTypeIdOrderBySequenceAsc(ticketTypeId).stream()
+                .map(this::toOutput)
+                .toList();
+    }
+
+    @Transactional
+    public BatchOutput update(UUID id, UUID currentUserCompanyId, BatchInput input) {
+        Batch batch = findOrThrow(id);
+        TicketType ticketType = ticketTypeService.findOrThrow(batch.getTicketTypeId());
+        ticketTypeService.requireOwner(ticketType, currentUserCompanyId);
+
+        if (batch.getStatus() != BatchStatus.SCHEDULED) {
+            throw new ResponseStatusException(CONFLICT, "Só é possível editar um lote antes dele ser ativado.");
+        }
+
+        batch.setName(input.name());
+        batch.setSequence(input.sequence());
+        batch.setPrice(input.price());
+        batch.setQuantityTotal(input.quantityTotal());
+        batch.setQuantityAvailable(input.quantityTotal());
+        batch.setStartsAt(input.startsAt());
+        batch.setEndsAt(input.endsAt());
+        return toOutput(batch);
+    }
+
+    /** Virada manual — encerra o lote ACTIVE atual do tipo de ingresso e ativa o próximo, independente de data/estoque. */
+    @Transactional
+    public BatchOutput activateNext(UUID ticketTypeId, UUID currentUserCompanyId) {
+        TicketType ticketType = ticketTypeService.findOrThrow(ticketTypeId);
+        ticketTypeService.requireOwner(ticketType, currentUserCompanyId);
+
+        Batch active = batchRepository.findFirstByTicketTypeIdAndStatusOrderBySequenceAsc(ticketTypeId, BatchStatus.ACTIVE)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Não há lote ativo para este tipo de ingresso."));
+
+        rollover(active.getId(), BatchStatus.CLOSED);
+        return toOutput(findOrThrow(active.getId()));
+    }
+
+    /**
+     * Único ponto que fecha um lote e ativa o próximo — reaproveitado pelos 3 gatilhos
+     * (esgotamento via Kafka, virada por data via scheduler, virada manual via endpoint).
+     * Idempotente: se o lote já não está mais ACTIVE, é um retry/redelivery — não faz nada.
+     */
+    @Transactional
+    public void rollover(UUID currentBatchId, BatchStatus terminalStatus) {
+        Batch current = batchRepository.findByIdForUpdate(currentBatchId).orElseThrow();
+        if (current.getStatus() != BatchStatus.ACTIVE) {
+            return;
+        }
+
+        current.close(terminalStatus);
+
+        Optional<Batch> next = batchRepository.findFirstByTicketTypeIdAndStatusOrderBySequenceAsc(
+                current.getTicketTypeId(), BatchStatus.SCHEDULED);
+
+        if (next.isPresent()) {
+            Batch nextBatch = next.get();
+            nextBatch.activate();
+            batchRedisPublisher.publishActiveBatch(nextBatch);
+            batchRedisPublisher.retireBatch(current.getId());
+        } else {
+            batchRedisPublisher.clearActiveBatch(current.getTicketTypeId(), current.getId());
+        }
+    }
+
+    public List<Batch> findActiveEndingBefore(Instant instant) {
+        return batchRepository.findByStatusAndEndsAtBefore(BatchStatus.ACTIVE, instant);
+    }
+
+    public Batch findOrThrow(UUID id) {
+        return batchRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Lote não encontrado."));
+    }
+
+    private BatchOutput toOutput(Batch batch) {
+        return new BatchOutput(batch.getId(), batch.getTicketTypeId(), batch.getName(), batch.getSequence(),
+                batch.getPrice(), batch.getQuantityTotal(), batch.getQuantityAvailable(), batch.getStatus(),
+                batch.getStartsAt(), batch.getEndsAt());
+    }
+}

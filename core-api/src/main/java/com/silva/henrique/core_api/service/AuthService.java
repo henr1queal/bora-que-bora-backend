@@ -1,0 +1,79 @@
+package com.silva.henrique.core_api.service;
+
+import com.silva.henrique.core_api.domain.company.CompanyRepository;
+import com.silva.henrique.core_api.domain.user.User;
+import com.silva.henrique.core_api.domain.user.UserRepository;
+import com.silva.henrique.core_api.security.JwtService;
+import com.silva.henrique.core_api.security.RefreshTokenService;
+import com.silva.henrique.core_api.web.dto.AuthOutput;
+import com.silva.henrique.core_api.web.dto.LoginInput;
+import com.silva.henrique.core_api.web.dto.RegisterInput;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.UUID;
+
+import static org.springframework.http.HttpStatus.CONFLICT;
+import static org.springframework.http.HttpStatus.UNAUTHORIZED;
+
+@Service
+public class AuthService {
+
+    private final UserRepository userRepository;
+    private final CompanyRepository companyRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final JwtService jwtService;
+    private final RefreshTokenService refreshTokenService;
+
+    public AuthService(UserRepository userRepository, CompanyRepository companyRepository, PasswordEncoder passwordEncoder,
+                        JwtService jwtService, RefreshTokenService refreshTokenService) {
+        this.userRepository = userRepository;
+        this.companyRepository = companyRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.jwtService = jwtService;
+        this.refreshTokenService = refreshTokenService;
+    }
+
+    @Transactional
+    public AuthOutput register(RegisterInput request) {
+        if (userRepository.existsByEmail(request.email())) {
+            throw new ResponseStatusException(CONFLICT, "E-mail já cadastrado.");
+        }
+        User user = new User(request.name(), request.email(), passwordEncoder.encode(request.password()));
+        userRepository.save(user);
+        return issueTokens(user);
+    }
+
+    public AuthOutput login(LoginInput request) {
+        User user = userRepository.findByEmail(request.email())
+                .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "E-mail ou senha inválidos."));
+
+        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+            throw new ResponseStatusException(UNAUTHORIZED, "E-mail ou senha inválidos.");
+        }
+        return issueTokens(user);
+    }
+
+    public AuthOutput refresh(String rawRefreshToken) {
+        UUID userId = refreshTokenService.validateAndRotate(rawRefreshToken)
+                .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "Refresh token inválido ou expirado."));
+
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "Usuário não encontrado."));
+
+        return issueTokens(user);
+    }
+
+    public void logout(String rawRefreshToken) {
+        refreshTokenService.revoke(rawRefreshToken);
+    }
+
+    private AuthOutput issueTokens(User user) {
+        UUID companyId = companyRepository.findByOwnerUserId(user.getId()).map(c -> c.getId()).orElse(null);
+        String accessToken = jwtService.generateAccessToken(user.getId(), user.getEmail(), companyId);
+        String refreshToken = refreshTokenService.issue(user.getId());
+        return new AuthOutput(accessToken, refreshToken, user.getId(), user.getName(), user.getEmail(), companyId);
+    }
+}

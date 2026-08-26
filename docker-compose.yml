@@ -69,6 +69,41 @@ services:
       - redis
       - kafka
 
+  core-api:
+    build:
+      context: ./core-api
+      dockerfile: Dockerfile
+    environment:
+      - SPRING_PROFILES_ACTIVE=dev
+      - POSTGRES_HOST=postgres-shard-1
+      - POSTGRES_PORT=5432
+      - POSTGRES_USER=admin
+      - POSTGRES_PASSWORD=password123
+      - REDIS_HOST=redis
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - JWT_SECRET=${JWT_SECRET:-dev-only-secret-please-override-min-32-bytes!!}
+    ports:
+      - "8081:8081"
+    depends_on:
+      - postgres-shard-1
+      - redis
+      - kafka
+
+  worker-bookings:
+    build:
+      context: ./worker-bookings
+      dockerfile: Dockerfile
+    environment:
+      - SPRING_PROFILES_ACTIVE=dev
+      - POSTGRES_HOST=postgres-shard-1
+      - POSTGRES_PORT=5432
+      - POSTGRES_USER=admin
+      - POSTGRES_PASSWORD=password123
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+    depends_on:
+      - postgres-shard-1
+      - kafka
+
 volumes:
   postgres_shard1_data:
   postgres_shard2_data:
