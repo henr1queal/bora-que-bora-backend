@@ -40,6 +40,10 @@ CREATE TABLE events (
 );
 CREATE INDEX ix_events_company_id ON events(company_id);
 CREATE INDEX ix_events_state_city ON events(state, city);
+-- filtro mais comum de todos (catálogo público, WHERE status = 'PUBLISHED') + já cobre o ORDER BY do EventRepository.search
+CREATE INDEX ix_events_status_created_at ON events(status, created_at DESC);
+-- casa exatamente com to_tsvector('portuguese', e.name) @@ websearch_to_tsquery(...) do EventRepository.search
+CREATE INDEX ix_events_name_fts ON events USING GIN (to_tsvector('portuguese', name));
 
 CREATE TABLE ticket_types (
     id UUID PRIMARY KEY,
