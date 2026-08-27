@@ -41,6 +41,10 @@ public class Company {
 
     private String contactPhone;
 
+    private String asaasAccountId;
+
+    private String asaasWalletId;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -59,6 +63,11 @@ public class Company {
 
     public boolean isOwnedBy(UUID userId) {
         return ownerUserId.equals(userId);
+    }
+
+    public void linkAsaasAccount(String accountId, String walletId) {
+        this.asaasAccountId = accountId;
+        this.asaasWalletId = walletId;
     }
 
     public void softDelete() {

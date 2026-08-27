@@ -8,5 +8,6 @@ public record CompanyOutput(
         String name,
         String document,
         String contactEmail,
-        String contactPhone) {
+        String contactPhone,
+        String asaasWalletId) {
 }

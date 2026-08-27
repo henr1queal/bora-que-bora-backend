@@ -89,6 +89,8 @@ Endpoints ficam em `localhost:8081` (`core-api`) e `localhost/tickets/*` (`ticke
 | `JWT_ACCESS_EXPIRATION_MINUTES` | core-api | 15 | Validade do access token |
 | `JWT_REFRESH_EXPIRATION_DAYS` | core-api | 30 | Validade do refresh token |
 | `SERVICE_FEE_PERCENTAGE` | worker-bookings | 10 | Taxa de conveniência (%) sobre o subtotal |
+| `ASAAS_BASE_URL` | core-api | `https://api-sandbox.asaas.com` | URL base da API Asaas — trocar pra `https://api.asaas.com` em produção |
+| `ASAAS_API_KEY` | core-api | (vazio) | `access_token` da conta principal Asaas — **obrigatório em produção** |
 | `RESERVATION_HOLD_MINUTES` | tickets-api | 5 | Janela de uma reserva antes de expirar |
 | `POSTGRES_HOST` / `POSTGRES_PORT` | core-api, worker-bookings | localhost / 5431 | Dentro do compose: `postgres-shard-1` / `5432` |
 | `REDIS_HOST` | core-api, tickets-api | localhost | Dentro do compose: `redis` |
@@ -97,6 +99,6 @@ Endpoints ficam em `localhost:8081` (`core-api`) e `localhost/tickets/*` (`ticke
 ## Limitações conhecidas (trade-offs deliberados do MVP)
 
 - **Sharding**: só `postgres-shard-1` está em uso. Lógica de roteamento por shard não foi implementada — seria abstração prematura sem volume real que a justifique.
-- **Gateway de pagamento**: `PaymentGateway` é uma interface com um adapter mock. Integração real (com split de pagamento, essencial num marketplace multi-produtora) fica para quando a monetização estiver definida.
+- **Gateway de pagamento**: `PaymentGateway` (`worker-bookings`) ainda é um adapter mock. O onboarding da produtora na Asaas já existe (`POST /companies/{id}/payment-account`, no `core-api`, cria a subconta e guarda o `walletId`), mas a cobrança em si (Checkout Asaas com `split` + confirmação via webhook) ainda não foi integrada — fica para quando o frontend existir.
 - **Consistência Postgres↔Redis do estoque**: durante a janela em que um lote está `ACTIVE`, a verdade "quente" do estoque é o Redis; o Postgres só reflete o estoque real quando o `worker-bookings` confirma um pedido pago.
 - **nginx** só está configurado para o `tickets-api`. Colocar o `core-api` atrás do mesmo domínio público é trabalho isolado, futuro.

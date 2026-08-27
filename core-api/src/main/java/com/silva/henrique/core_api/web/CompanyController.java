@@ -4,6 +4,7 @@ import com.silva.henrique.core_api.security.CurrentUser;
 import com.silva.henrique.core_api.service.CompanyService;
 import com.silva.henrique.core_api.web.dto.CompanyInput;
 import com.silva.henrique.core_api.web.dto.CompanyOutput;
+import com.silva.henrique.core_api.web.dto.PaymentAccountInput;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -40,5 +41,11 @@ public class CompanyController {
     @PutMapping("/{id}")
     public ResponseEntity<CompanyOutput> update(@PathVariable UUID id, @Valid @RequestBody CompanyInput input) {
         return ResponseEntity.ok(companyService.update(id, CurrentUser.id(), input));
+    }
+
+    @PostMapping("/{id}/payment-account")
+    public ResponseEntity<CompanyOutput> linkPaymentAccount(@PathVariable UUID id,
+                                                              @Valid @RequestBody PaymentAccountInput input) {
+        return ResponseEntity.ok(companyService.linkPaymentAccount(id, CurrentUser.id(), input));
     }
 }
