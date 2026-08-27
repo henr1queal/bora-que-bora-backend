@@ -1,20 +1,14 @@
 {
   "info": {
     "name": "worldcup-tickets — fluxo completo",
-    "description": "Cobre 100% dos endpoints atuais (core-api + tickets-api + webhook). Rode em sequência, de cima pra baixo — cada request salva o que a próxima precisa em variáveis de coleção. baseUrlTickets aponta pro nginx (http://localhost, porta 80) — é o modo 'docker compose up' completo. Se estiver rodando os módulos direto pela IDE/mvnw (sem nginx), troca essa variável pra http://localhost:8080. Pré-requisitos: infra (postgres/redis/kafka) + core-api + tickets-api + worker-bookings + nginx no ar via docker compose. O request 'Vincular conta de pagamento (Asaas)' só aceita um walletId — a produtora cria a própria conta na Asaas por fora (não é a nossa API que cria) e cola o walletId dela aqui. Publicar um evento exige que a empresa já tenha um walletId vinculado.",
+    "description": "Cobre 100% dos endpoints atuais (core-api + tickets-api + webhook). Rode em sequência, de cima pra baixo — cada request salva o que a próxima precisa em variáveis de coleção. AUTENTICAÇÃO É POR COOKIE HttpOnly (accessToken/refreshToken) — não tem mais token no corpo da resposta nem em variável de coleção. O Postman gerencia isso sozinho via cookie jar automático por domínio, mas confira se 'Automatically follow redirects'/cookies não está desabilitado nas configurações do seu Postman. baseUrlTickets aponta pro nginx (http://localhost, porta 80) — é o modo 'docker compose up' completo. Se estiver rodando os módulos direto pela IDE/mvnw (sem nginx), troca essa variável pra http://localhost:8080. Pré-requisitos: infra (postgres/redis/kafka) + core-api + tickets-api + worker-bookings + nginx no ar via docker compose. O request 'Vincular conta de pagamento (Asaas)' só aceita um walletId — a produtora cria a própria conta na Asaas por fora (não é a nossa API que cria) e cola o walletId dela aqui. Publicar um evento exige que a empresa já tenha um walletId vinculado. GET /events aceita os filtros opcionais state (UF exata) e q (busca full-text no nome), combináveis via AND.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
-  },
-  "auth": {
-    "type": "bearer",
-    "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
   },
   "variable": [
     { "key": "baseUrlCore", "value": "http://localhost:8081" },
     { "key": "baseUrlTickets", "value": "http://localhost" },
     { "key": "testEmail", "value": "" },
     { "key": "testPassword", "value": "senha12345" },
-    { "key": "accessToken", "value": "" },
-    { "key": "refreshToken", "value": "" },
     { "key": "userId", "value": "" },
     { "key": "companyId", "value": "" },
     { "key": "eventId", "value": "" },
@@ -29,7 +23,6 @@
         {
           "name": "Registrar usuário",
           "request": {
-            "auth": { "type": "noauth" },
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
@@ -49,17 +42,15 @@
             "listen": "test",
             "script": { "exec": [
               "const json = pm.response.json();",
-              "pm.collectionVariables.set('accessToken', json.accessToken);",
-              "pm.collectionVariables.set('refreshToken', json.refreshToken);",
               "pm.collectionVariables.set('userId', json.userId);",
-              "pm.test('201 Created', () => pm.response.to.have.status(201));"
+              "pm.test('201 Created', () => pm.response.to.have.status(201));",
+              "pm.test('cookie accessToken foi setado', () => pm.cookies.has('accessToken'));"
             ]}
           }]
         },
         {
           "name": "Login",
           "request": {
-            "auth": { "type": "noauth" },
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
@@ -71,9 +62,6 @@
           "event": [{
             "listen": "test",
             "script": { "exec": [
-              "const json = pm.response.json();",
-              "pm.collectionVariables.set('accessToken', json.accessToken);",
-              "pm.collectionVariables.set('refreshToken', json.refreshToken);",
               "pm.test('200 OK', () => pm.response.to.have.status(200));"
             ]}
           }]
@@ -81,21 +69,12 @@
         {
           "name": "Renovar token (rodar de novo após criar empresa)",
           "request": {
-            "auth": { "type": "noauth" },
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}"
-            },
             "url": "{{baseUrlCore}}/auth/refresh"
           },
           "event": [{
             "listen": "test",
             "script": { "exec": [
-              "const json = pm.response.json();",
-              "pm.collectionVariables.set('accessToken', json.accessToken);",
-              "pm.collectionVariables.set('refreshToken', json.refreshToken);",
               "pm.test('200 OK', () => pm.response.to.have.status(200));"
             ]}
           }]
@@ -191,6 +170,21 @@
         {
           "name": "Listar eventos (catálogo público)",
           "request": { "method": "GET", "url": "{{baseUrlCore}}/events" }
+        },
+        {
+          "name": "Listar eventos com filtro (state + q combinados via AND)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrlCore}}/events?state=AL&q=forró",
+              "host": ["{{baseUrlCore}}"],
+              "path": ["events"],
+              "query": [
+                { "key": "state", "value": "AL", "description": "UF exata (enum BrazilianState)" },
+                { "key": "q", "value": "forró", "description": "full-text search no nome (websearch_to_tsquery), ambos opcionais e combináveis" }
+              ]
+            }
+          }
         },
         {
           "name": "Buscar evento por id",
@@ -357,9 +351,16 @@
           "name": "Logout",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}" },
             "url": "{{baseUrlCore}}/auth/logout"
+          }
+        },
+        {
+          "name": "Trocar senha",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"currentPassword\": \"{{testPassword}}\",\n  \"newPassword\": \"senhaNova12345\"\n}" },
+            "url": "{{baseUrlCore}}/auth/change-password"
           }
         }
       ]
