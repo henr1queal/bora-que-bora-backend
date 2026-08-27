@@ -92,6 +92,9 @@ services:
       - PAYMENT_GATEWAY=${PAYMENT_GATEWAY:-mock}
       - ASAAS_BASE_URL=${ASAAS_BASE_URL:-https://api-sandbox.asaas.com}
       - ASAAS_API_KEY=${ASAAS_API_KEY:-}
+      - ASAAS_WEBHOOK_AUTH_TOKEN=${ASAAS_WEBHOOK_AUTH_TOKEN:-dev-only-webhook-token-please-override-in-production}
+    ports:
+      - "8082:8082"
     depends_on:
       - postgres-shard-1
       - kafka
