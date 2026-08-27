@@ -6,6 +6,7 @@ public record AsaasSubAccountRequest(
         String name,
         String email,
         String cpfCnpj,
+        AsaasCompanyType companyType,
         String mobilePhone,
         BigDecimal incomeValue,
         String address,

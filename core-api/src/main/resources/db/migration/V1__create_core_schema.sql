@@ -29,7 +29,7 @@ CREATE TABLE events (
     company_id UUID NOT NULL REFERENCES companies(id),
     name VARCHAR(200) NOT NULL,
     description TEXT,
-    state CHAR(2) NOT NULL,
+    state VARCHAR(2) NOT NULL,
     city VARCHAR(150) NOT NULL,
     street VARCHAR(300),
     starts_at TIMESTAMPTZ NOT NULL,

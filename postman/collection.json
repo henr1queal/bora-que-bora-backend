@@ -1,0 +1,368 @@
+{
+  "info": {
+    "name": "worldcup-tickets — fluxo completo",
+    "description": "Cobre 100% dos endpoints atuais (core-api + tickets-api). Rode em sequência, de cima pra baixo — cada request salva o que a próxima precisa em variáveis de coleção. Pré-requisitos: infra (postgres/redis/kafka) no ar via docker compose, core-api rodando na 8081, e pra testar reserva/checkout/pedidos também tickets-api (8080) e worker-bookings. IMPORTANTE: depois de criar a empresa, rode 'Renovar token' antes de qualquer request que precise de companyId — o accessToken emitido no registro não tem a claim de empresa ainda. O request 'Vincular conta de pagamento (Asaas)' exige que company.document seja um CPF/CNPJ com dígito verificador válido (a Asaas valida isso mesmo em sandbox) — troque o valor do documento se der erro de validação.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+  },
+  "variable": [
+    { "key": "baseUrlCore", "value": "http://localhost:8081" },
+    { "key": "baseUrlTickets", "value": "http://localhost:8080" },
+    { "key": "testEmail", "value": "" },
+    { "key": "testPassword", "value": "senha12345" },
+    { "key": "accessToken", "value": "" },
+    { "key": "refreshToken", "value": "" },
+    { "key": "userId", "value": "" },
+    { "key": "companyId", "value": "" },
+    { "key": "eventId", "value": "" },
+    { "key": "ticketTypeId", "value": "" },
+    { "key": "batchId", "value": "" },
+    { "key": "reservationId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Auth",
+      "item": [
+        {
+          "name": "Registrar usuário",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Produtora Teste\",\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}"
+            },
+            "url": "{{baseUrlCore}}/auth/register"
+          },
+          "event": [{
+            "listen": "prerequest",
+            "script": { "exec": [
+              "if (!pm.collectionVariables.get('testEmail')) {",
+              "    pm.collectionVariables.set('testEmail', 'produtora+' + Date.now() + '@teste.com');",
+              "}"
+            ]}
+          }, {
+            "listen": "test",
+            "script": { "exec": [
+              "const json = pm.response.json();",
+              "pm.collectionVariables.set('accessToken', json.accessToken);",
+              "pm.collectionVariables.set('refreshToken', json.refreshToken);",
+              "pm.collectionVariables.set('userId', json.userId);",
+              "pm.test('201 Created', () => pm.response.to.have.status(201));"
+            ]}
+          }]
+        },
+        {
+          "name": "Login",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}"
+            },
+            "url": "{{baseUrlCore}}/auth/login"
+          },
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "const json = pm.response.json();",
+              "pm.collectionVariables.set('accessToken', json.accessToken);",
+              "pm.collectionVariables.set('refreshToken', json.refreshToken);",
+              "pm.test('200 OK', () => pm.response.to.have.status(200));"
+            ]}
+          }]
+        },
+        {
+          "name": "Renovar token (rodar de novo após criar empresa)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}"
+            },
+            "url": "{{baseUrlCore}}/auth/refresh"
+          },
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "const json = pm.response.json();",
+              "pm.collectionVariables.set('accessToken', json.accessToken);",
+              "pm.collectionVariables.set('refreshToken', json.refreshToken);",
+              "pm.test('200 OK', () => pm.response.to.have.status(200));"
+            ]}
+          }]
+        }
+      ]
+    },
+    {
+      "name": "2. Empresa",
+      "item": [
+        {
+          "name": "Criar empresa",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Produtora Teste LTDA\",\n  \"document\": \"52998224725\",\n  \"contactEmail\": \"{{testEmail}}\",\n  \"contactPhone\": \"82988887777\"\n}"
+            },
+            "url": "{{baseUrlCore}}/companies"
+          },
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "const json = pm.response.json();",
+              "pm.collectionVariables.set('companyId', json.id);",
+              "pm.test('201 Created', () => pm.response.to.have.status(201));"
+            ]}
+          }]
+        },
+        {
+          "name": "Buscar empresa",
+          "request": { "method": "GET", "url": "{{baseUrlCore}}/companies/{{companyId}}" }
+        },
+        {
+          "name": "Atualizar empresa",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Produtora Teste LTDA\",\n  \"document\": \"52998224725\",\n  \"contactEmail\": \"{{testEmail}}\",\n  \"contactPhone\": \"82988887777\"\n}"
+            },
+            "url": "{{baseUrlCore}}/companies/{{companyId}}"
+          }
+        },
+        {
+          "name": "Vincular conta de pagamento (Asaas)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mobilePhone\": \"82988887777\",\n  \"incomeValue\": 5000.00,\n  \"address\": \"Rua Teste\",\n  \"addressNumber\": \"100\",\n  \"province\": \"Centro\",\n  \"postalCode\": \"57000000\"\n}"
+            },
+            "url": "{{baseUrlCore}}/companies/{{companyId}}/payment-account"
+          },
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));"
+            ]}
+          }]
+        }
+      ]
+    },
+    {
+      "name": "3. Eventos",
+      "item": [
+        {
+          "name": "Criar evento",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Show de teste\",\n  \"description\": \"<p>Evento de teste via Postman</p>\",\n  \"state\": \"AL\",\n  \"city\": \"Maceió\",\n  \"street\": \"Av. Teste, 123\",\n  \"startsAt\": \"2026-12-01T22:00:00Z\"\n}"
+            },
+            "url": "{{baseUrlCore}}/events"
+          },
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "const json = pm.response.json();",
+              "pm.collectionVariables.set('eventId', json.id);",
+              "pm.test('201 Created', () => pm.response.to.have.status(201));"
+            ]}
+          }]
+        },
+        {
+          "name": "Publicar evento",
+          "request": { "method": "POST", "url": "{{baseUrlCore}}/events/{{eventId}}/publish" }
+        },
+        {
+          "name": "Listar eventos (catálogo público)",
+          "request": { "method": "GET", "url": "{{baseUrlCore}}/events" }
+        },
+        {
+          "name": "Buscar evento por id",
+          "request": { "method": "GET", "url": "{{baseUrlCore}}/events/{{eventId}}" }
+        },
+        {
+          "name": "Atualizar evento",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Show de teste\",\n  \"description\": \"<p>Descrição atualizada</p>\",\n  \"state\": \"AL\",\n  \"city\": \"Maceió\",\n  \"street\": \"Av. Teste, 456\",\n  \"startsAt\": \"2026-12-01T22:00:00Z\"\n}"
+            },
+            "url": "{{baseUrlCore}}/events/{{eventId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Tipos de ingresso",
+      "item": [
+        {
+          "name": "Criar tipo de ingresso",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Pista\",\n  \"displayOrder\": 0\n}" },
+            "url": "{{baseUrlCore}}/events/{{eventId}}/ticket-types"
+          },
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "const json = pm.response.json();",
+              "pm.collectionVariables.set('ticketTypeId', json.id);",
+              "pm.test('201 Created', () => pm.response.to.have.status(201));"
+            ]}
+          }]
+        },
+        {
+          "name": "Listar tipos por evento",
+          "request": { "method": "GET", "url": "{{baseUrlCore}}/events/{{eventId}}/ticket-types" }
+        },
+        {
+          "name": "Atualizar tipo de ingresso",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Pista\",\n  \"displayOrder\": 0\n}" },
+            "url": "{{baseUrlCore}}/ticket-types/{{ticketTypeId}}"
+          }
+        },
+        {
+          "name": "Publicar tipo de ingresso",
+          "request": { "method": "POST", "url": "{{baseUrlCore}}/ticket-types/{{ticketTypeId}}/publish" }
+        }
+      ]
+    },
+    {
+      "name": "5. Lotes",
+      "item": [
+        {
+          "name": "Criar lote (nasce ACTIVE, publica preço/estoque no Redis)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"1º Lote\",\n  \"sequence\": 1,\n  \"price\": 50.00,\n  \"quantityTotal\": 100,\n  \"startsAt\": null,\n  \"endsAt\": null\n}"
+            },
+            "url": "{{baseUrlCore}}/ticket-types/{{ticketTypeId}}/batches"
+          },
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "const json = pm.response.json();",
+              "pm.collectionVariables.set('batchId', json.id);",
+              "pm.test('201 Created', () => pm.response.to.have.status(201));"
+            ]}
+          }]
+        },
+        {
+          "name": "Listar lotes",
+          "request": { "method": "GET", "url": "{{baseUrlCore}}/ticket-types/{{ticketTypeId}}/batches" }
+        },
+        {
+          "name": "Atualizar lote",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"1º Lote\",\n  \"sequence\": 1,\n  \"price\": 55.00,\n  \"quantityTotal\": 100,\n  \"startsAt\": null,\n  \"endsAt\": null\n}"
+            },
+            "url": "{{baseUrlCore}}/batches/{{batchId}}"
+          }
+        },
+        {
+          "name": "Ativar próximo lote (só funciona se houver um 2º lote SCHEDULED)",
+          "request": { "method": "POST", "url": "{{baseUrlCore}}/ticket-types/{{ticketTypeId}}/batches/activate-next" }
+        }
+      ]
+    },
+    {
+      "name": "6. Compra (tickets-api — precisa também dele rodando, na 8080)",
+      "item": [
+        {
+          "name": "Reservar ingresso",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{eventId}}\",\n  \"ticketTypeId\": \"{{ticketTypeId}}\",\n  \"quantity\": 1,\n  \"userId\": \"{{userId}}\"\n}"
+            },
+            "url": "{{baseUrlTickets}}/tickets/booking"
+          },
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "const json = pm.response.json();",
+              "pm.collectionVariables.set('reservationId', json.reservationId);",
+              "pm.test('200 OK', () => pm.response.to.have.status(200));"
+            ]}
+          }]
+        },
+        {
+          "name": "Checkout (paymentToken é mock por enquanto)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reservationId\": \"{{reservationId}}\",\n  \"userId\": \"{{userId}}\",\n  \"paymentToken\": \"mock-token-postman\"\n}"
+            },
+            "url": "{{baseUrlTickets}}/tickets/checkout"
+          },
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test('202 Accepted', () => pm.response.to.have.status(202));"
+            ]}
+          }]
+        }
+      ]
+    },
+    {
+      "name": "7. Pedidos (precisa do worker-bookings rodando e já ter consumido o checkout)",
+      "item": [
+        {
+          "name": "Meus pedidos",
+          "request": { "method": "GET", "url": "{{baseUrlCore}}/orders/me" }
+        }
+      ]
+    },
+    {
+      "name": "8. Extras (não fazem parte do fluxo principal)",
+      "item": [
+        {
+          "name": "Cancelar evento",
+          "request": { "method": "POST", "url": "{{baseUrlCore}}/events/{{eventId}}/cancel" }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}" },
+            "url": "{{baseUrlCore}}/auth/logout"
+          }
+        }
+      ]
+    }
+  ]
+}

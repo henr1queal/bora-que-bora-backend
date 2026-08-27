@@ -70,8 +70,9 @@ public class CompanyService {
         }
 
         AsaasSubAccountRequest request = new AsaasSubAccountRequest(
-                company.getName(), company.getContactEmail(), company.getDocument(), input.mobilePhone(),
-                input.incomeValue(), input.address(), input.addressNumber(), input.province(), input.postalCode());
+                company.getName(), company.getContactEmail(), company.getDocument(), input.companyType(),
+                input.mobilePhone(), input.incomeValue(), input.address(), input.addressNumber(), input.province(),
+                input.postalCode());
         AsaasSubAccountResponse response = asaasClient.createSubAccount(request);
 
         company.linkAsaasAccount(response.id(), response.walletId());

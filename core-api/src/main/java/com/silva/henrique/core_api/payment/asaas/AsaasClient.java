@@ -13,10 +13,9 @@ public class AsaasClient {
 
     private final RestClient restClient;
 
-    public AsaasClient(RestClient.Builder restClientBuilder,
-                        @Value("${asaas.base-url}") String baseUrl,
+    public AsaasClient(@Value("${asaas.base-url}") String baseUrl,
                         @Value("${asaas.api-key}") String apiKey) {
-        this.restClient = restClientBuilder
+        this.restClient = RestClient.builder()
                 .baseUrl(baseUrl)
                 .defaultHeader("access_token", apiKey)
                 .build();
