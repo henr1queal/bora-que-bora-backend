@@ -105,7 +105,7 @@ public class ReservationService {
                 (String) hold.get("batchId"),
                 Integer.valueOf((String) hold.get("quantity")),
                 request.userId(),
-                request.credCardData());
+                request.paymentToken());
 
         checkoutProducer.sendOrderToQueue((String) hold.get("eventId"), message);
 

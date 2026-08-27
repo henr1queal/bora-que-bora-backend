@@ -8,5 +8,5 @@ public record CheckoutMessageDTO(
         String batchId,
         Integer quantity,
         String userId,
-        String credCardData) {
+        String paymentToken) {
 }

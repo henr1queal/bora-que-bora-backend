@@ -60,7 +60,7 @@ public class BookingConsumer {
         BigDecimal total = subtotal.add(serviceFee);
 
         UUID orderId = UUID.randomUUID();
-        PaymentResult payment = paymentGateway.charge(orderId, total, order.credCardData());
+        PaymentResult payment = paymentGateway.charge(orderId, total, order.paymentToken());
 
         Order newOrder = new Order(
                 reservationId,

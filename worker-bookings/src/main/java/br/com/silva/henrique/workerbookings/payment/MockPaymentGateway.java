@@ -9,7 +9,7 @@ import java.util.UUID;
 public class MockPaymentGateway implements PaymentGateway {
 
     @Override
-    public PaymentResult charge(UUID orderId, BigDecimal amount, String cardData) {
+    public PaymentResult charge(UUID orderId, BigDecimal amount, String paymentToken) {
         return new PaymentResult(true, "mock-charge-" + UUID.randomUUID(), "ok");
     }
 
