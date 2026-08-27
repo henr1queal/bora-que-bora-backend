@@ -15,7 +15,6 @@ CREATE TABLE companies (
     document VARCHAR(32),
     contact_email VARCHAR(255),
     contact_phone VARCHAR(32),
-    asaas_account_id VARCHAR(64),
     asaas_wallet_id VARCHAR(64),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),

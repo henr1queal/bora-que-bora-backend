@@ -1,5 +1,7 @@
 package com.silva.henrique.core_api.service;
 
+import com.silva.henrique.core_api.domain.company.Company;
+import com.silva.henrique.core_api.domain.company.CompanyRepository;
 import com.silva.henrique.core_api.domain.event.Event;
 import com.silva.henrique.core_api.domain.event.EventRepository;
 import com.silva.henrique.core_api.domain.event.EventStatus;
@@ -14,18 +16,21 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.UUID;
 
+import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
 @Service
 public class EventService {
 
     private final EventRepository eventRepository;
+    private final CompanyRepository companyRepository;
     private final HtmlSanitizerService htmlSanitizerService;
     private final EventCancellationProducer eventCancellationProducer;
 
-    public EventService(EventRepository eventRepository, HtmlSanitizerService htmlSanitizerService,
-                         EventCancellationProducer eventCancellationProducer) {
+    public EventService(EventRepository eventRepository, CompanyRepository companyRepository,
+                         HtmlSanitizerService htmlSanitizerService, EventCancellationProducer eventCancellationProducer) {
         this.eventRepository = eventRepository;
+        this.companyRepository = companyRepository;
         this.htmlSanitizerService = htmlSanitizerService;
         this.eventCancellationProducer = eventCancellationProducer;
     }
@@ -80,6 +85,7 @@ public class EventService {
     public EventOutput publish(UUID id, UUID currentUserCompanyId) {
         Event event = findOrThrow(id);
         requireOwner(event, currentUserCompanyId);
+        requirePaymentAccount(currentUserCompanyId);
         event.publish();
         return toOutput(event);
     }
@@ -107,6 +113,15 @@ public class EventService {
     private void requireCompany(UUID companyId) {
         if (companyId == null) {
             throw new ResponseStatusException(NOT_FOUND, "Crie uma empresa antes de criar um evento.");
+        }
+    }
+
+    private void requirePaymentAccount(UUID companyId) {
+        Company company = companyRepository.findById(companyId)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Empresa não encontrada."));
+        if (company.getAsaasWalletId() == null) {
+            throw new ResponseStatusException(BAD_REQUEST,
+                    "Vincule uma conta de pagamento (walletId) antes de publicar um evento.");
         }
     }
 

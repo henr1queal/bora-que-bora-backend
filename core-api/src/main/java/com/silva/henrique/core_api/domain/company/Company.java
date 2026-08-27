@@ -41,8 +41,6 @@ public class Company {
 
     private String contactPhone;
 
-    private String asaasAccountId;
-
     private String asaasWalletId;
 
     @Column(nullable = false, updatable = false)
@@ -65,8 +63,7 @@ public class Company {
         return ownerUserId.equals(userId);
     }
 
-    public void linkAsaasAccount(String accountId, String walletId) {
-        this.asaasAccountId = accountId;
+    public void linkAsaasWallet(String walletId) {
         this.asaasWalletId = walletId;
     }
 

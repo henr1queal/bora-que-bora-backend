@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "worldcup-tickets — fluxo completo",
-    "description": "Cobre 100% dos endpoints atuais (core-api + tickets-api). Rode em sequência, de cima pra baixo — cada request salva o que a próxima precisa em variáveis de coleção. Pré-requisitos: infra (postgres/redis/kafka) no ar via docker compose, core-api rodando na 8081, e pra testar reserva/checkout/pedidos também tickets-api (8080) e worker-bookings. IMPORTANTE: depois de criar a empresa, rode 'Renovar token' antes de qualquer request que precise de companyId — o accessToken emitido no registro não tem a claim de empresa ainda. O request 'Vincular conta de pagamento (Asaas)' exige que company.document seja um CPF/CNPJ com dígito verificador válido (a Asaas valida isso mesmo em sandbox) — troque o valor do documento se der erro de validação.",
+    "description": "Cobre 100% dos endpoints atuais (core-api + tickets-api). Rode em sequência, de cima pra baixo — cada request salva o que a próxima precisa em variáveis de coleção. Pré-requisitos: infra (postgres/redis/kafka) no ar via docker compose, core-api rodando na 8081, e pra testar reserva/checkout/pedidos também tickets-api (8080) e worker-bookings. O request 'Vincular conta de pagamento (Asaas)' só aceita um walletId — a produtora cria a própria conta na Asaas por fora (não é a nossa API que cria) e cola o walletId dela aqui. Publicar um evento exige que a empresa já tenha um walletId vinculado.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -148,7 +148,7 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"mobilePhone\": \"82988887777\",\n  \"incomeValue\": 5000.00,\n  \"address\": \"Rua Teste\",\n  \"addressNumber\": \"100\",\n  \"province\": \"Centro\",\n  \"postalCode\": \"57000000\"\n}"
+              "raw": "{\n  \"walletId\": \"cole-aqui-o-walletId-da-conta-Asaas-da-produtora\"\n}"
             },
             "url": "{{baseUrlCore}}/companies/{{companyId}}/payment-account"
           },
