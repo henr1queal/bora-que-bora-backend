@@ -29,7 +29,9 @@ public class CompanyService {
         if (companyRepository.findByOwnerUserId(ownerUserId).isPresent()) {
             throw new ResponseStatusException(CONFLICT, "Usuário já possui uma empresa.");
         }
-        Company company = new Company(ownerUserId, input.name(), input.document(), input.contactEmail(), input.contactPhone());
+        String document = normalizeDocument(input.document());
+        requireDocumentAvailable(document, null);
+        Company company = new Company(ownerUserId, input.name(), document, input.contactEmail(), input.contactPhone());
         companyRepository.save(company);
         return toOutput(company);
     }
@@ -43,8 +45,11 @@ public class CompanyService {
         Company company = findOrThrow(id);
         requireOwner(company, currentUserId);
 
+        String document = normalizeDocument(input.document());
+        requireDocumentAvailable(document, company.getId());
+
         company.setName(input.name());
-        company.setDocument(input.document());
+        company.setDocument(document);
         company.setContactEmail(input.contactEmail());
         company.setContactPhone(input.contactPhone());
         return toOutput(company);
@@ -72,6 +77,24 @@ public class CompanyService {
         if (!company.isOwnedBy(currentUserId)) {
             throw new AccessDeniedException("Você não é o dono desta empresa.");
         }
+    }
+
+    private static String normalizeDocument(String document) {
+        if (document == null || document.isBlank()) {
+            return null;
+        }
+        return document.replaceAll("[^0-9]", "");
+    }
+
+    private void requireDocumentAvailable(String document, UUID currentCompanyId) {
+        if (document == null) {
+            return;
+        }
+        companyRepository.findByDocument(document)
+                .filter(other -> !other.getId().equals(currentCompanyId))
+                .ifPresent(other -> {
+                    throw new ResponseStatusException(CONFLICT, "Já existe uma empresa cadastrada com esse documento.");
+                });
     }
 
     private CompanyOutput toOutput(Company company) {

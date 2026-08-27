@@ -12,7 +12,7 @@ CREATE TABLE companies (
     id UUID PRIMARY KEY,
     owner_user_id UUID NOT NULL REFERENCES users(id),
     name VARCHAR(200) NOT NULL,
-    document VARCHAR(32),
+    document VARCHAR(32) UNIQUE,
     contact_email VARCHAR(255),
     contact_phone VARCHAR(32),
     asaas_wallet_id VARCHAR(64),
