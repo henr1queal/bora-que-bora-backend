@@ -15,7 +15,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.Arrays;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
@@ -55,9 +57,27 @@ public class EventService {
         boolean isOwner = companyId != null && companyId.equals(currentUserCompanyId);
         String status = isOwner ? null : EventStatus.PUBLISHED.name();
         String stateParam = state == null ? null : state.name();
-        String queryParam = (query == null || query.isBlank()) ? null : query;
+        String queryParam = toPrefixTsQuery(query);
 
         return eventRepository.search(companyId, status, stateParam, queryParam, pageable).map(this::toOutput);
+    }
+
+    /**
+     * websearch_to_tsquery só casa palavra inteira (com stemming) — ruim pra busca "digitando aos poucos"
+     * (ex.: "forr" não acha "Forró"). Monta manualmente uma tsquery com prefixo (:*) por palavra, que casa
+     * qualquer termo que comece com o que foi digitado. Cada palavra é sanitizada (só letras/números)
+     * antes de virar prefixo — não é o usuário quem monta a sintaxe de tsquery, é este método.
+     */
+    private static String toPrefixTsQuery(String rawQuery) {
+        if (rawQuery == null || rawQuery.isBlank()) {
+            return null;
+        }
+        String tsQuery = Arrays.stream(rawQuery.trim().split("\\s+"))
+                .map(word -> word.replaceAll("[^\\p{L}\\p{N}]", ""))
+                .filter(word -> !word.isBlank())
+                .map(word -> word + ":*")
+                .collect(Collectors.joining(" & "));
+        return tsQuery.isBlank() ? null : tsQuery;
     }
 
     public EventOutput getById(UUID id, UUID currentUserCompanyId) {

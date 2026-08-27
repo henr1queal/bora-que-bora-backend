@@ -13,7 +13,8 @@ public interface EventRepository extends JpaRepository<Event, UUID> {
     /**
      * companyId/status/state/query são todos opcionais (null = sem filtro) — status é resolvido
      * pelo EventService (PUBLISHED pra catálogo público/visão de terceiro, null pra visão do dono).
-     * Busca por nome usa full-text search nativo do Postgres (websearch_to_tsquery), não LIKE/ILIKE.
+     * :query já chega pronta como expressão de tsquery com prefixo (montada pelo EventService) —
+     * por isso to_tsquery aqui, não websearch_to_tsquery (que não aceita sintaxe de prefixo ":*").
      */
     @Query(value = """
             SELECT * FROM events e
@@ -21,7 +22,7 @@ public interface EventRepository extends JpaRepository<Event, UUID> {
               AND (:companyId IS NULL OR e.company_id = :companyId)
               AND (:status IS NULL OR e.status = :status)
               AND (:state IS NULL OR e.state = :state)
-              AND (:query IS NULL OR to_tsvector('portuguese', e.name) @@ websearch_to_tsquery('portuguese', :query))
+              AND (:query IS NULL OR to_tsvector('portuguese', e.name) @@ to_tsquery('portuguese', :query))
             ORDER BY e.created_at DESC
             """,
             countQuery = """
@@ -30,7 +31,7 @@ public interface EventRepository extends JpaRepository<Event, UUID> {
               AND (:companyId IS NULL OR e.company_id = :companyId)
               AND (:status IS NULL OR e.status = :status)
               AND (:state IS NULL OR e.state = :state)
-              AND (:query IS NULL OR to_tsvector('portuguese', e.name) @@ websearch_to_tsquery('portuguese', :query))
+              AND (:query IS NULL OR to_tsvector('portuguese', e.name) @@ to_tsquery('portuguese', :query))
             """,
             nativeQuery = true)
     Page<Event> search(@Param("companyId") UUID companyId, @Param("status") String status,
