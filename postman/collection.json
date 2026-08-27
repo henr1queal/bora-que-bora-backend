@@ -318,13 +318,13 @@
           }]
         },
         {
-          "name": "Checkout (paymentToken é mock por enquanto)",
+          "name": "Checkout (dados do comprador pro Asaas)",
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"reservationId\": \"{{reservationId}}\",\n  \"userId\": \"{{userId}}\",\n  \"paymentToken\": \"mock-token-postman\"\n}"
+              "raw": "{\n  \"reservationId\": \"{{reservationId}}\",\n  \"userId\": \"{{userId}}\",\n  \"buyerName\": \"Comprador Teste\",\n  \"buyerEmail\": \"comprador@teste.com\",\n  \"buyerCpfCnpj\": \"52998224725\",\n  \"buyerPhone\": \"82988887777\",\n  \"buyerAddress\": \"Av. Paulista\",\n  \"buyerAddressNumber\": \"100\",\n  \"buyerPostalCode\": \"01310-000\",\n  \"buyerProvince\": \"Bela Vista\"\n}"
             },
             "url": "{{baseUrlTickets}}/tickets/checkout"
           },
@@ -360,6 +360,27 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": { "mode": "raw", "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}" },
             "url": "{{baseUrlCore}}/auth/logout"
+          }
+        }
+      ]
+    },
+    {
+      "name": "9. Webhook Asaas (simulação manual — normalmente é a Asaas quem chama isso)",
+      "item": [
+        {
+          "name": "Simular CHECKOUT_PAID",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "asaas-access-token", "value": "dev-only-webhook-token-please-override-in-production" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"evt_teste_postman\",\n  \"event\": \"CHECKOUT_PAID\",\n  \"checkout\": {\n    \"id\": \"cole-aqui-o-asaas_checkout_id-do-pedido\",\n    \"status\": \"PAID\"\n  }\n}"
+            },
+            "url": "http://localhost:8082/webhooks/asaas"
           }
         }
       ]
