@@ -40,7 +40,14 @@ public class Event {
     @Column(columnDefinition = "TEXT")
     private String description;
 
-    private String venueAddress;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 2)
+    private BrazilianState state;
+
+    @Column(nullable = false)
+    private String city;
+
+    private String street;
 
     @Column(nullable = false)
     private Instant startsAt;
@@ -57,11 +64,14 @@ public class Event {
 
     private Instant deletedAt;
 
-    public Event(UUID companyId, String name, String description, String venueAddress, Instant startsAt) {
+    public Event(UUID companyId, String name, String description, BrazilianState state, String city, String street,
+                 Instant startsAt) {
         this.companyId = companyId;
         this.name = name;
         this.description = description;
-        this.venueAddress = venueAddress;
+        this.state = state;
+        this.city = city;
+        this.street = street;
         this.startsAt = startsAt;
     }
 

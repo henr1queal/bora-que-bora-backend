@@ -34,7 +34,7 @@ public class EventService {
     public EventOutput create(UUID companyId, EventInput input) {
         requireCompany(companyId);
         Event event = new Event(companyId, input.name(), htmlSanitizerService.sanitize(input.description()),
-                input.venueAddress(), input.startsAt());
+                input.state(), input.city(), input.street(), input.startsAt());
         eventRepository.save(event);
         return toOutput(event);
     }
@@ -69,7 +69,9 @@ public class EventService {
 
         event.setName(input.name());
         event.setDescription(htmlSanitizerService.sanitize(input.description()));
-        event.setVenueAddress(input.venueAddress());
+        event.setState(input.state());
+        event.setCity(input.city());
+        event.setStreet(input.street());
         event.setStartsAt(input.startsAt());
         return toOutput(event);
     }
@@ -110,6 +112,6 @@ public class EventService {
 
     private EventOutput toOutput(Event event) {
         return new EventOutput(event.getId(), event.getCompanyId(), event.getName(), event.getDescription(),
-                event.getVenueAddress(), event.getStartsAt(), event.getStatus());
+                event.getState(), event.getCity(), event.getStreet(), event.getStartsAt(), event.getStatus());
     }
 }

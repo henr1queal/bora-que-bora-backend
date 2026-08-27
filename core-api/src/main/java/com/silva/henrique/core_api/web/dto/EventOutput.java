@@ -1,5 +1,6 @@
 package com.silva.henrique.core_api.web.dto;
 
+import com.silva.henrique.core_api.domain.event.BrazilianState;
 import com.silva.henrique.core_api.domain.event.EventStatus;
 
 import java.time.Instant;
@@ -10,7 +11,9 @@ public record EventOutput(
         UUID companyId,
         String name,
         String description,
-        String venueAddress,
+        BrazilianState state,
+        String city,
+        String street,
         Instant startsAt,
         EventStatus status) {
 }

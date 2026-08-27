@@ -27,7 +27,9 @@ CREATE TABLE events (
     company_id UUID NOT NULL REFERENCES companies(id),
     name VARCHAR(200) NOT NULL,
     description TEXT,
-    venue_address VARCHAR(500),
+    state CHAR(2) NOT NULL,
+    city VARCHAR(150) NOT NULL,
+    street VARCHAR(300),
     starts_at TIMESTAMPTZ NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'DRAFT',
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -36,6 +38,7 @@ CREATE TABLE events (
     CONSTRAINT ck_events_status CHECK (status IN ('DRAFT','PUBLISHED','CANCELLED'))
 );
 CREATE INDEX ix_events_company_id ON events(company_id);
+CREATE INDEX ix_events_state_city ON events(state, city);
 
 CREATE TABLE ticket_types (
     id UUID PRIMARY KEY,
