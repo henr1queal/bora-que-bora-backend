@@ -6,6 +6,7 @@ import com.silva.henrique.core_api.domain.user.UserRepository;
 import com.silva.henrique.core_api.security.JwtService;
 import com.silva.henrique.core_api.security.RefreshTokenService;
 import com.silva.henrique.core_api.web.dto.AuthOutput;
+import com.silva.henrique.core_api.web.dto.ChangePasswordInput;
 import com.silva.henrique.core_api.web.dto.LoginInput;
 import com.silva.henrique.core_api.web.dto.RegisterInput;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -68,6 +69,17 @@ public class AuthService {
 
     public void logout(String rawRefreshToken) {
         refreshTokenService.revoke(rawRefreshToken);
+    }
+
+    @Transactional
+    public void changePassword(UUID userId, ChangePasswordInput request) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "Usuário não encontrado."));
+
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+            throw new ResponseStatusException(UNAUTHORIZED, "Senha atual incorreta.");
+        }
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
     }
 
     private AuthOutput issueTokens(User user) {

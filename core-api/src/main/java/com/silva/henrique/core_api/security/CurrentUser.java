@@ -29,6 +29,13 @@ public final class CurrentUser {
         return principal.companyId();
     }
 
+    /** Para endpoints como /auth/register que precisam saber se já veio um Bearer token válido. Nunca lança. */
+    public static boolean isAuthenticated() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth instanceof org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+                && auth.getPrincipal() instanceof AuthenticatedPrincipal;
+    }
+
     private static AuthenticatedPrincipal principal() {
         return (AuthenticatedPrincipal) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
     }
