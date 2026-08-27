@@ -63,6 +63,12 @@ public class Order {
 
     private String paymentReference;
 
+    @Column(name = "asaas_checkout_id")
+    private String asaasCheckoutId;
+
+    @Column(name = "payment_url")
+    private String paymentUrl;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -71,7 +77,7 @@ public class Order {
 
     public Order(UUID sourceReservationId, UUID eventId, UUID ticketTypeId, UUID batchId, UUID buyerUserId,
                  int quantity, BigDecimal unitPrice, BigDecimal subtotalAmount, BigDecimal serviceFeeAmount,
-                 BigDecimal totalAmount, String status, String paymentReference) {
+                 BigDecimal totalAmount, String status, String asaasCheckoutId, String paymentUrl) {
         this.sourceReservationId = sourceReservationId;
         this.eventId = eventId;
         this.ticketTypeId = ticketTypeId;
@@ -83,7 +89,8 @@ public class Order {
         this.serviceFeeAmount = serviceFeeAmount;
         this.totalAmount = totalAmount;
         this.status = status;
-        this.paymentReference = paymentReference;
+        this.asaasCheckoutId = asaasCheckoutId;
+        this.paymentUrl = paymentUrl;
     }
 
     @PrePersist
