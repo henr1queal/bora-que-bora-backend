@@ -6,6 +6,7 @@ import java.util.UUID;
 
 public record OrderOutput(
         UUID id,
+        UUID reservationId,
         UUID eventId,
         UUID ticketTypeId,
         UUID batchId,

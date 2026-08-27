@@ -26,6 +26,9 @@ public class Order {
     @Id
     private UUID id;
 
+    @Column(name = "source_reservation_id")
+    private UUID sourceReservationId;
+
     @Column(name = "event_id")
     private UUID eventId;
 
