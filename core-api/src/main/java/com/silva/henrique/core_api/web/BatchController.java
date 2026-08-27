@@ -34,7 +34,7 @@ public class BatchController {
 
     @GetMapping("/ticket-types/{ticketTypeId}/batches")
     public ResponseEntity<List<BatchOutput>> listByTicketType(@PathVariable UUID ticketTypeId) {
-        return ResponseEntity.ok(batchService.listByTicketType(ticketTypeId, CurrentUser.companyId()));
+        return ResponseEntity.ok(batchService.listByTicketType(ticketTypeId, CurrentUser.companyIdOrNull()));
     }
 
     @PutMapping("/batches/{id}")

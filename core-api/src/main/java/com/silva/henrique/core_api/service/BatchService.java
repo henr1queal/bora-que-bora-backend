@@ -4,6 +4,7 @@ import com.silva.henrique.core_api.domain.batch.Batch;
 import com.silva.henrique.core_api.domain.batch.BatchRepository;
 import com.silva.henrique.core_api.domain.batch.BatchStatus;
 import com.silva.henrique.core_api.domain.tickettype.TicketType;
+import com.silva.henrique.core_api.domain.tickettype.TicketTypeStatus;
 import com.silva.henrique.core_api.redis.BatchRedisPublisher;
 import com.silva.henrique.core_api.web.dto.BatchInput;
 import com.silva.henrique.core_api.web.dto.BatchOutput;
@@ -64,9 +65,16 @@ public class BatchService {
         return toOutput(batch);
     }
 
+    /**
+     * Sem dono: só lista se o tipo de ingresso já estiver PUBLISHED (aí mostra todos os lotes,
+     * inclusive SOLD_OUT/CLOSED — visitante anônimo vê o histórico completo do evento).
+     * Dono vê tudo, mesmo com o tipo de ingresso ainda em DRAFT.
+     */
     public List<BatchOutput> listByTicketType(UUID ticketTypeId, UUID currentUserCompanyId) {
         TicketType ticketType = ticketTypeService.findOrThrow(ticketTypeId);
-        ticketTypeService.requireOwner(ticketType, currentUserCompanyId);
+        if (ticketType.getStatus() != TicketTypeStatus.PUBLISHED) {
+            ticketTypeService.requireOwner(ticketType, currentUserCompanyId);
+        }
 
         return batchRepository.findByTicketTypeIdOrderBySequenceAsc(ticketTypeId).stream()
                 .map(this::toOutput)
