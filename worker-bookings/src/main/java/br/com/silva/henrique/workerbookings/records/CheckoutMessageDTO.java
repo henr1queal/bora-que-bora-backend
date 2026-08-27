@@ -8,5 +8,7 @@ public record CheckoutMessageDTO(
         String batchId,
         Integer quantity,
         String userId,
-        String paymentToken) {
+        String buyerName,
+        String buyerEmail,
+        String buyerCpfCnpj) {
 }
