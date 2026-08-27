@@ -15,5 +15,6 @@ public record OrderOutput(
         BigDecimal serviceFeeAmount,
         BigDecimal totalAmount,
         String status,
+        String paymentUrl,
         Instant createdAt) {
 }

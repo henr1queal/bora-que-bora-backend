@@ -57,6 +57,9 @@ public class Order {
     @Column(name = "payment_reference")
     private String paymentReference;
 
+    @Column(name = "payment_url")
+    private String paymentUrl;
+
     @Column(name = "created_at")
     private Instant createdAt;
 }

@@ -21,6 +21,7 @@ public class OrderService {
         return orderRepository.findByBuyerUserIdOrderByCreatedAtDesc(buyerUserId, pageable)
                 .map(order -> new OrderOutput(order.getId(), order.getEventId(), order.getTicketTypeId(),
                         order.getBatchId(), order.getQuantity(), order.getUnitPrice(), order.getSubtotalAmount(),
-                        order.getServiceFeeAmount(), order.getTotalAmount(), order.getStatus(), order.getCreatedAt()));
+                        order.getServiceFeeAmount(), order.getTotalAmount(), order.getStatus(), order.getPaymentUrl(),
+                        order.getCreatedAt()));
     }
 }
