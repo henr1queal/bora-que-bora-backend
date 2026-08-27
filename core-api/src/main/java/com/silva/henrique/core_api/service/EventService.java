@@ -2,6 +2,7 @@ package com.silva.henrique.core_api.service;
 
 import com.silva.henrique.core_api.domain.company.Company;
 import com.silva.henrique.core_api.domain.company.CompanyRepository;
+import com.silva.henrique.core_api.domain.event.BrazilianState;
 import com.silva.henrique.core_api.domain.event.Event;
 import com.silva.henrique.core_api.domain.event.EventRepository;
 import com.silva.henrique.core_api.domain.event.EventStatus;
@@ -47,16 +48,16 @@ public class EventService {
     /**
      * Sem companyId: catálogo público global (só PUBLISHED).
      * Com companyId: eventos daquela empresa — todos os status se o chamador for o dono, senão só PUBLISHED.
+     * state e query (busca por nome) são opcionais e se combinam via AND com o que já foi decidido acima.
      */
-    public Page<EventOutput> list(UUID companyId, UUID currentUserCompanyId, Pageable pageable) {
-        if (companyId == null) {
-            return eventRepository.findByStatus(EventStatus.PUBLISHED, pageable).map(this::toOutput);
-        }
-        boolean isOwner = companyId.equals(currentUserCompanyId);
-        Page<Event> page = isOwner
-                ? eventRepository.findByCompanyId(companyId, pageable)
-                : eventRepository.findByCompanyIdAndStatus(companyId, EventStatus.PUBLISHED, pageable);
-        return page.map(this::toOutput);
+    public Page<EventOutput> list(UUID companyId, UUID currentUserCompanyId, BrazilianState state, String query,
+                                   Pageable pageable) {
+        boolean isOwner = companyId != null && companyId.equals(currentUserCompanyId);
+        String status = isOwner ? null : EventStatus.PUBLISHED.name();
+        String stateParam = state == null ? null : state.name();
+        String queryParam = (query == null || query.isBlank()) ? null : query;
+
+        return eventRepository.search(companyId, status, stateParam, queryParam, pageable).map(this::toOutput);
     }
 
     public EventOutput getById(UUID id, UUID currentUserCompanyId) {

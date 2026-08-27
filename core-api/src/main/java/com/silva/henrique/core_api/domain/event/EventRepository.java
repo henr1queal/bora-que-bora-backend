@@ -3,14 +3,36 @@ package com.silva.henrique.core_api.domain.event;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.UUID;
 
 public interface EventRepository extends JpaRepository<Event, UUID> {
 
-    Page<Event> findByStatus(EventStatus status, Pageable pageable);
-
-    Page<Event> findByCompanyId(UUID companyId, Pageable pageable);
-
-    Page<Event> findByCompanyIdAndStatus(UUID companyId, EventStatus status, Pageable pageable);
+    /**
+     * companyId/status/state/query são todos opcionais (null = sem filtro) — status é resolvido
+     * pelo EventService (PUBLISHED pra catálogo público/visão de terceiro, null pra visão do dono).
+     * Busca por nome usa full-text search nativo do Postgres (websearch_to_tsquery), não LIKE/ILIKE.
+     */
+    @Query(value = """
+            SELECT * FROM events e
+            WHERE e.deleted_at IS NULL
+              AND (:companyId IS NULL OR e.company_id = :companyId)
+              AND (:status IS NULL OR e.status = :status)
+              AND (:state IS NULL OR e.state = :state)
+              AND (:query IS NULL OR to_tsvector('portuguese', e.name) @@ websearch_to_tsquery('portuguese', :query))
+            ORDER BY e.created_at DESC
+            """,
+            countQuery = """
+            SELECT count(*) FROM events e
+            WHERE e.deleted_at IS NULL
+              AND (:companyId IS NULL OR e.company_id = :companyId)
+              AND (:status IS NULL OR e.status = :status)
+              AND (:state IS NULL OR e.state = :state)
+              AND (:query IS NULL OR to_tsvector('portuguese', e.name) @@ websearch_to_tsquery('portuguese', :query))
+            """,
+            nativeQuery = true)
+    Page<Event> search(@Param("companyId") UUID companyId, @Param("status") String status,
+                        @Param("state") String state, @Param("query") String query, Pageable pageable);
 }

@@ -1,5 +1,6 @@
 package com.silva.henrique.core_api.web;
 
+import com.silva.henrique.core_api.domain.event.BrazilianState;
 import com.silva.henrique.core_api.security.CurrentUser;
 import com.silva.henrique.core_api.service.EventService;
 import com.silva.henrique.core_api.web.dto.EventInput;
@@ -38,8 +39,10 @@ public class EventController {
 
     @GetMapping
     public ResponseEntity<Page<EventOutput>> list(@RequestParam(required = false) UUID companyId,
+                                                    @RequestParam(required = false) BrazilianState state,
+                                                    @RequestParam(required = false) String q,
                                                     @PageableDefault(size = 20) Pageable pageable) {
-        return ResponseEntity.ok(eventService.list(companyId, CurrentUser.companyIdOrNull(), pageable));
+        return ResponseEntity.ok(eventService.list(companyId, CurrentUser.companyIdOrNull(), state, q, pageable));
     }
 
     @GetMapping("/{id}")
