@@ -38,7 +38,7 @@ public class AuthService {
     }
 
     @Transactional
-    public AuthOutput register(RegisterInput request) {
+    public AuthSession register(RegisterInput request) {
         if (userRepository.existsByEmail(request.email())) {
             throw new ResponseStatusException(CONFLICT, "E-mail já cadastrado.");
         }
@@ -47,7 +47,7 @@ public class AuthService {
         return issueTokens(user);
     }
 
-    public AuthOutput login(LoginInput request) {
+    public AuthSession login(LoginInput request) {
         User user = userRepository.findByEmail(request.email())
                 .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "E-mail ou senha inválidos."));
 
@@ -57,9 +57,9 @@ public class AuthService {
         return issueTokens(user);
     }
 
-    public AuthOutput refresh(String rawRefreshToken) {
+    public AuthSession refresh(String rawRefreshToken) {
         UUID userId = refreshTokenService.validateAndRotate(rawRefreshToken)
-                .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "Refresh token inválido ou expirado."));
+                .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "Sessão expirada. Faça login novamente."));
 
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "Usuário não encontrado."));
@@ -82,10 +82,11 @@ public class AuthService {
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
     }
 
-    private AuthOutput issueTokens(User user) {
+    private AuthSession issueTokens(User user) {
         UUID companyId = companyRepository.findByOwnerUserId(user.getId()).map(c -> c.getId()).orElse(null);
         String accessToken = jwtService.generateAccessToken(user.getId(), user.getEmail(), companyId);
         String refreshToken = refreshTokenService.issue(user.getId());
-        return new AuthOutput(accessToken, refreshToken, user.getId(), user.getName(), user.getEmail(), companyId);
+        AuthOutput output = new AuthOutput(user.getId(), user.getName(), user.getEmail(), companyId);
+        return new AuthSession(accessToken, refreshToken, output);
     }
 }
