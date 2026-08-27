@@ -1,0 +1,80 @@
+package br.com.silva.henrique.workerbookings.payment;
+
+import br.com.silva.henrique.workerbookings.payment.asaas.AsaasCheckoutRequest;
+import br.com.silva.henrique.workerbookings.payment.asaas.AsaasCheckoutResponse;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.UUID;
+
+import static org.springframework.http.HttpStatus.BAD_GATEWAY;
+
+@Component
+@ConditionalOnProperty(name = "payment.gateway", havingValue = "asaas")
+public class AsaasPaymentGateway implements PaymentGateway {
+
+    private final RestClient restClient;
+    private final int minutesToExpire;
+    private final String successUrl;
+    private final String cancelUrl;
+    private final String expiredUrl;
+
+    public AsaasPaymentGateway(@Value("${asaas.base-url}") String baseUrl,
+                                @Value("${asaas.api-key}") String apiKey,
+                                @Value("${asaas.checkout.minutes-to-expire}") int minutesToExpire,
+                                @Value("${asaas.checkout.success-url}") String successUrl,
+                                @Value("${asaas.checkout.cancel-url}") String cancelUrl,
+                                @Value("${asaas.checkout.expired-url}") String expiredUrl) {
+        this.restClient = RestClient.builder()
+                .baseUrl(baseUrl)
+                .defaultHeader("access_token", apiKey)
+                .build();
+        this.minutesToExpire = minutesToExpire;
+        this.successUrl = successUrl;
+        this.cancelUrl = cancelUrl;
+        this.expiredUrl = expiredUrl;
+    }
+
+    @Override
+    public CheckoutSession createCheckout(UUID orderId, BigDecimal totalAmount, BigDecimal producerAmount,
+                                           String producerWalletId, BuyerData buyer) {
+        AsaasCheckoutRequest request = new AsaasCheckoutRequest(
+                List.of("PIX", "CREDIT_CARD"),
+                List.of("DETACHED"),
+                minutesToExpire,
+                orderId.toString(),
+                new AsaasCheckoutRequest.Callback(successUrl, cancelUrl, expiredUrl),
+                List.of(new AsaasCheckoutRequest.Item("Ingresso", "Compra de ingresso", 1, totalAmount)),
+                new AsaasCheckoutRequest.CustomerData(buyer.name(), buyer.cpfCnpj(), buyer.email(), buyer.phone(),
+                        buyer.address(), Integer.valueOf(buyer.addressNumber()), buyer.postalCode(), buyer.province()),
+                List.of(new AsaasCheckoutRequest.Split(producerWalletId, producerAmount)));
+
+        try {
+            AsaasCheckoutResponse response = restClient.post()
+                    .uri("/v3/checkouts")
+                    .body(request)
+                    .retrieve()
+                    .body(AsaasCheckoutResponse.class);
+            return new CheckoutSession(response.id(), response.link());
+        } catch (RestClientResponseException ex) {
+            throw new ResponseStatusException(BAD_GATEWAY,
+                    "Falha ao criar checkout na Asaas: " + ex.getResponseBodyAsString(), ex);
+        }
+    }
+
+    @Override
+    public PaymentResult refund(UUID orderId, String paymentReference, BigDecimal amount) {
+        try {
+            restClient.post().uri("/v3/payments/{id}/refund", paymentReference).retrieve().toBodilessEntity();
+            return new PaymentResult(true, paymentReference, "ok");
+        } catch (RestClientResponseException ex) {
+            return new PaymentResult(false, paymentReference, ex.getResponseBodyAsString());
+        }
+    }
+}

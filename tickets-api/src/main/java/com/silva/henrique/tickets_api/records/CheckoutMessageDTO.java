@@ -10,5 +10,10 @@ public record CheckoutMessageDTO(
         String userId,
         String buyerName,
         String buyerEmail,
-        String buyerCpfCnpj) {
+        String buyerCpfCnpj,
+        String buyerPhone,
+        String buyerAddress,
+        String buyerAddressNumber,
+        String buyerPostalCode,
+        String buyerProvince) {
 }

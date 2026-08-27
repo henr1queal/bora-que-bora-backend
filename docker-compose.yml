@@ -89,6 +89,9 @@ services:
       - POSTGRES_USER=admin
       - POSTGRES_PASSWORD=password123
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - PAYMENT_GATEWAY=${PAYMENT_GATEWAY:-mock}
+      - ASAAS_BASE_URL=${ASAAS_BASE_URL:-https://api-sandbox.asaas.com}
+      - ASAAS_API_KEY=${ASAAS_API_KEY:-}
     depends_on:
       - postgres-shard-1
       - kafka

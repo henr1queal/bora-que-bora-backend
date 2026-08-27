@@ -5,7 +5,8 @@ import java.util.UUID;
 
 public interface PaymentGateway {
 
-    CheckoutSession createCheckout(UUID orderId, BigDecimal amount, String producerWalletId, BuyerData buyer);
+    CheckoutSession createCheckout(UUID orderId, BigDecimal totalAmount, BigDecimal producerAmount,
+                                    String producerWalletId, BuyerData buyer);
 
     PaymentResult refund(UUID orderId, String paymentReference, BigDecimal amount);
 }
