@@ -31,6 +31,8 @@ CREATE TABLE events (
     state VARCHAR(2) NOT NULL,
     city VARCHAR(150) NOT NULL,
     street VARCHAR(300),
+    image_url VARCHAR(500),
+    image_thumbnail_url VARCHAR(500),
     starts_at TIMESTAMPTZ NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'DRAFT',
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),

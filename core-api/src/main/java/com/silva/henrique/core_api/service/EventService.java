@@ -6,6 +6,8 @@ import com.silva.henrique.core_api.domain.event.BrazilianState;
 import com.silva.henrique.core_api.domain.event.Event;
 import com.silva.henrique.core_api.domain.event.EventRepository;
 import com.silva.henrique.core_api.domain.event.EventStatus;
+import com.silva.henrique.core_api.image.ImageProcessingService;
+import com.silva.henrique.core_api.storage.ObjectStorageClient;
 import com.silva.henrique.core_api.web.dto.EventInput;
 import com.silva.henrique.core_api.web.dto.EventOutput;
 import org.springframework.data.domain.Page;
@@ -13,8 +15,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -30,13 +34,18 @@ public class EventService {
     private final CompanyRepository companyRepository;
     private final HtmlSanitizerService htmlSanitizerService;
     private final EventCancellationProducer eventCancellationProducer;
+    private final ImageProcessingService imageProcessingService;
+    private final ObjectStorageClient objectStorageClient;
 
     public EventService(EventRepository eventRepository, CompanyRepository companyRepository,
-                         HtmlSanitizerService htmlSanitizerService, EventCancellationProducer eventCancellationProducer) {
+                         HtmlSanitizerService htmlSanitizerService, EventCancellationProducer eventCancellationProducer,
+                         ImageProcessingService imageProcessingService, ObjectStorageClient objectStorageClient) {
         this.eventRepository = eventRepository;
         this.companyRepository = companyRepository;
         this.htmlSanitizerService = htmlSanitizerService;
         this.eventCancellationProducer = eventCancellationProducer;
+        this.imageProcessingService = imageProcessingService;
+        this.objectStorageClient = objectStorageClient;
     }
 
     @Transactional
@@ -125,6 +134,27 @@ public class EventService {
         return toOutput(event);
     }
 
+    /** Cosmético, como a descrição — pode trocar a imagem a qualquer momento, publicado ou não. */
+    @Transactional
+    public EventOutput uploadImage(UUID id, UUID currentUserCompanyId, MultipartFile file) {
+        Event event = findOrThrow(id);
+        requireOwner(event, currentUserCompanyId);
+
+        byte[] bytes;
+        try {
+            bytes = file.getBytes();
+        } catch (IOException e) {
+            throw new ResponseStatusException(BAD_REQUEST, "Falha ao ler o arquivo enviado.");
+        }
+
+        ImageProcessingService.ProcessedImage processed = imageProcessingService.process(bytes);
+        String fullUrl = objectStorageClient.uploadPublic("events/" + id + "/full.webp", processed.full(), "image/webp");
+        String thumbnailUrl = objectStorageClient.uploadPublic("events/" + id + "/thumbnail.webp", processed.thumbnail(), "image/webp");
+
+        event.linkImages(fullUrl, thumbnailUrl);
+        return toOutput(event);
+    }
+
     public Event findOrThrow(UUID id) {
         return eventRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Evento não encontrado."));
@@ -160,6 +190,7 @@ public class EventService {
 
     private EventOutput toOutput(Event event) {
         return new EventOutput(event.getId(), event.getCompanyId(), event.getName(), event.getDescription(),
-                event.getState(), event.getCity(), event.getStreet(), event.getStartsAt(), event.getStatus());
+                event.getState(), event.getCity(), event.getStreet(), event.getImageUrl(), event.getImageThumbnailUrl(),
+                event.getStartsAt(), event.getStatus());
     }
 }

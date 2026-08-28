@@ -14,6 +14,8 @@ public record EventOutput(
         BrazilianState state,
         String city,
         String street,
+        String imageUrl,
+        String imageThumbnailUrl,
         Instant startsAt,
         EventStatus status) {
 }

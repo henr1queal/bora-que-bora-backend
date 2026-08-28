@@ -49,6 +49,10 @@ public class Event {
 
     private String street;
 
+    private String imageUrl;
+
+    private String imageThumbnailUrl;
+
     @Column(nullable = false)
     private Instant startsAt;
 
@@ -81,6 +85,11 @@ public class Event {
 
     public void cancel() {
         this.status = EventStatus.CANCELLED;
+    }
+
+    public void linkImages(String imageUrl, String imageThumbnailUrl) {
+        this.imageUrl = imageUrl;
+        this.imageThumbnailUrl = imageThumbnailUrl;
     }
 
     public void softDelete() {

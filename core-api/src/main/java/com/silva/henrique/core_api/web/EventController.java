@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.UUID;
 
@@ -63,5 +64,10 @@ public class EventController {
     @PostMapping("/{id}/cancel")
     public ResponseEntity<EventOutput> cancel(@PathVariable UUID id) {
         return ResponseEntity.ok(eventService.cancel(id, CurrentUser.companyId()));
+    }
+
+    @PostMapping("/{id}/image")
+    public ResponseEntity<EventOutput> uploadImage(@PathVariable UUID id, @RequestParam("file") MultipartFile file) {
+        return ResponseEntity.ok(eventService.uploadImage(id, CurrentUser.companyId(), file));
     }
 }
