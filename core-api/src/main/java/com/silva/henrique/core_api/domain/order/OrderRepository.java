@@ -9,4 +9,6 @@ import java.util.UUID;
 public interface OrderRepository extends JpaRepository<Order, UUID> {
 
     Page<Order> findByBuyerUserIdOrderByCreatedAtDesc(UUID buyerUserId, Pageable pageable);
+
+    Page<Order> findByEventIdOrderByCreatedAtDesc(UUID eventId, Pageable pageable);
 }

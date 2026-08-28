@@ -2,8 +2,6 @@ package br.com.silva.henrique.workerbookings.service;
 
 import br.com.silva.henrique.workerbookings.domain.Order;
 import br.com.silva.henrique.workerbookings.domain.OrderRepository;
-import br.com.silva.henrique.workerbookings.payment.PaymentGateway;
-import br.com.silva.henrique.workerbookings.payment.PaymentResult;
 import br.com.silva.henrique.workerbookings.records.EventCancelledMessageDTO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,13 +20,13 @@ public class EventCancellationConsumer {
 
     private final ObjectMapper objectMapper;
     private final OrderRepository orderRepository;
-    private final PaymentGateway paymentGateway;
+    private final RefundService refundService;
 
     public EventCancellationConsumer(ObjectMapper objectMapper, OrderRepository orderRepository,
-                                      PaymentGateway paymentGateway) {
+                                      RefundService refundService) {
         this.objectMapper = objectMapper;
         this.orderRepository = orderRepository;
-        this.paymentGateway = paymentGateway;
+        this.refundService = refundService;
     }
 
     @KafkaListener(topics = "event-cancelled", groupId = "cancellation-group-1")
@@ -39,21 +37,9 @@ public class EventCancellationConsumer {
         List<Order> affected = orderRepository.findByEventIdAndStatusIn(eventId, REFUNDABLE_STATUSES);
         log.info("Evento {} cancelado — estornando {} pedido(s).", eventId, affected.size());
 
+        // cada refundOne já é transacional por conta própria — uma falha num pedido não impede os demais
         for (Order order : affected) {
-            refundOne(order);
+            refundService.refundOne(order);
         }
-    }
-
-    // cada orderRepository.save() já é transacional por conta própria (padrão do Spring Data JPA) —
-    // uma falha de estorno num pedido não impede o processamento dos demais
-    private void refundOne(Order order) {
-        try {
-            PaymentResult result = paymentGateway.refund(order.getId(), order.getPaymentReference(), order.getTotalAmount());
-            order.setStatus(result.success() ? "REFUNDED" : "REFUND_FAILED");
-        } catch (RuntimeException e) {
-            log.error("Falha ao estornar pedido {}", order.getId(), e);
-            order.setStatus("REFUND_FAILED");
-        }
-        orderRepository.save(order);
     }
 }

@@ -17,5 +17,7 @@ public record OrderOutput(
         BigDecimal totalAmount,
         String status,
         String paymentUrl,
+        String buyerName,
+        String buyerEmail,
         Instant createdAt) {
 }

@@ -3,8 +3,10 @@ package com.silva.henrique.core_api.web;
 import com.silva.henrique.core_api.domain.event.BrazilianState;
 import com.silva.henrique.core_api.security.CurrentUser;
 import com.silva.henrique.core_api.service.EventService;
+import com.silva.henrique.core_api.service.OrderService;
 import com.silva.henrique.core_api.web.dto.EventInput;
 import com.silva.henrique.core_api.web.dto.EventOutput;
+import com.silva.henrique.core_api.web.dto.OrderOutput;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -28,9 +30,11 @@ import java.util.UUID;
 public class EventController {
 
     private final EventService eventService;
+    private final OrderService orderService;
 
-    public EventController(EventService eventService) {
+    public EventController(EventService eventService, OrderService orderService) {
         this.eventService = eventService;
+        this.orderService = orderService;
     }
 
     @PostMapping
@@ -69,5 +73,10 @@ public class EventController {
     @PostMapping("/{id}/image")
     public ResponseEntity<EventOutput> uploadImage(@PathVariable UUID id, @RequestParam("file") MultipartFile file) {
         return ResponseEntity.ok(eventService.uploadImage(id, CurrentUser.companyId(), file));
+    }
+
+    @GetMapping("/{id}/orders")
+    public ResponseEntity<Page<OrderOutput>> orders(@PathVariable UUID id, @PageableDefault(size = 20) Pageable pageable) {
+        return ResponseEntity.ok(orderService.listByEvent(id, CurrentUser.companyId(), pageable));
     }
 }
