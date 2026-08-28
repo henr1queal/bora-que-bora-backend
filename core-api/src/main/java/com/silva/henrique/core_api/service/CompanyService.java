@@ -60,10 +60,6 @@ public class CompanyService {
         Company company = findOrThrow(id);
         requireOwner(company, currentUserId);
 
-        if (company.getAsaasWalletId() != null) {
-            throw new ResponseStatusException(CONFLICT, "Empresa já possui conta de pagamento vinculada.");
-        }
-
         company.linkAsaasWallet(input.walletId());
         return toOutput(company);
     }
