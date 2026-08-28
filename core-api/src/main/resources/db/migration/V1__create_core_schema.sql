@@ -52,11 +52,9 @@ CREATE TABLE ticket_types (
     event_id UUID NOT NULL REFERENCES events(id),
     name VARCHAR(150) NOT NULL,
     display_order INT NOT NULL DEFAULT 0,
-    status VARCHAR(20) NOT NULL DEFAULT 'DRAFT',
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    deleted_at TIMESTAMPTZ,
-    CONSTRAINT ck_ticket_types_status CHECK (status IN ('DRAFT','PUBLISHED'))
+    deleted_at TIMESTAMPTZ
 );
 CREATE INDEX ix_ticket_types_event_id ON ticket_types(event_id);
 

@@ -2,8 +2,6 @@ package com.silva.henrique.core_api.domain.tickettype;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
@@ -40,10 +38,6 @@ public class TicketType {
     @Column(nullable = false)
     private int displayOrder;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
-    private TicketTypeStatus status = TicketTypeStatus.DRAFT;
-
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -56,10 +50,6 @@ public class TicketType {
         this.eventId = eventId;
         this.name = name;
         this.displayOrder = displayOrder;
-    }
-
-    public void publish() {
-        this.status = TicketTypeStatus.PUBLISHED;
     }
 
     public void softDelete() {

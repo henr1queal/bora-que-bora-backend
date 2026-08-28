@@ -42,9 +42,4 @@ public class TicketTypeController {
     public ResponseEntity<TicketTypeOutput> update(@PathVariable UUID id, @Valid @RequestBody TicketTypeInput input) {
         return ResponseEntity.ok(ticketTypeService.update(id, CurrentUser.companyId(), input));
     }
-
-    @PostMapping("/ticket-types/{id}/publish")
-    public ResponseEntity<TicketTypeOutput> publish(@PathVariable UUID id) {
-        return ResponseEntity.ok(ticketTypeService.publish(id, CurrentUser.companyId()));
-    }
 }

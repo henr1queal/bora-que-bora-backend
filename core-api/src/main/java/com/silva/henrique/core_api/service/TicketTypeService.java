@@ -4,7 +4,6 @@ import com.silva.henrique.core_api.domain.event.Event;
 import com.silva.henrique.core_api.domain.event.EventStatus;
 import com.silva.henrique.core_api.domain.tickettype.TicketType;
 import com.silva.henrique.core_api.domain.tickettype.TicketTypeRepository;
-import com.silva.henrique.core_api.domain.tickettype.TicketTypeStatus;
 import com.silva.henrique.core_api.web.dto.TicketTypeInput;
 import com.silva.henrique.core_api.web.dto.TicketTypeOutput;
 import org.springframework.stereotype.Service;
@@ -43,7 +42,7 @@ public class TicketTypeService {
         boolean isOwner = currentUserCompanyId != null && event.getCompanyId().equals(currentUserCompanyId);
 
         return ticketTypeRepository.findByEventIdOrderByDisplayOrderAsc(eventId).stream()
-                .filter(tt -> isOwner || (event.getStatus() == EventStatus.PUBLISHED && tt.getStatus() == TicketTypeStatus.PUBLISHED))
+                .filter(tt -> isOwner || event.getStatus() == EventStatus.PUBLISHED)
                 .map(this::toOutput)
                 .toList();
     }
@@ -56,15 +55,6 @@ public class TicketTypeService {
 
         ticketType.setName(input.name());
         ticketType.setDisplayOrder(input.displayOrder());
-        return toOutput(ticketType);
-    }
-
-    @Transactional
-    public TicketTypeOutput publish(UUID id, UUID currentUserCompanyId) {
-        TicketType ticketType = findOrThrow(id);
-        Event event = requireOwner(ticketType, currentUserCompanyId);
-        eventService.requireDraft(event);
-        ticketType.publish();
         return toOutput(ticketType);
     }
 
@@ -82,6 +72,6 @@ public class TicketTypeService {
 
     private TicketTypeOutput toOutput(TicketType ticketType) {
         return new TicketTypeOutput(ticketType.getId(), ticketType.getEventId(), ticketType.getName(),
-                ticketType.getDisplayOrder(), ticketType.getStatus());
+                ticketType.getDisplayOrder());
     }
 }

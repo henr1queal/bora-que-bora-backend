@@ -6,6 +6,9 @@ import com.silva.henrique.core_api.domain.event.BrazilianState;
 import com.silva.henrique.core_api.domain.event.Event;
 import com.silva.henrique.core_api.domain.event.EventRepository;
 import com.silva.henrique.core_api.domain.event.EventStatus;
+import com.silva.henrique.core_api.domain.batch.BatchRepository;
+import com.silva.henrique.core_api.domain.tickettype.TicketType;
+import com.silva.henrique.core_api.domain.tickettype.TicketTypeRepository;
 import com.silva.henrique.core_api.image.ImageProcessingService;
 import com.silva.henrique.core_api.storage.ObjectStorageClient;
 import com.silva.henrique.core_api.web.dto.EventInput;
@@ -36,16 +39,21 @@ public class EventService {
     private final EventCancellationProducer eventCancellationProducer;
     private final ImageProcessingService imageProcessingService;
     private final ObjectStorageClient objectStorageClient;
+    private final TicketTypeRepository ticketTypeRepository;
+    private final BatchRepository batchRepository;
 
     public EventService(EventRepository eventRepository, CompanyRepository companyRepository,
                          HtmlSanitizerService htmlSanitizerService, EventCancellationProducer eventCancellationProducer,
-                         ImageProcessingService imageProcessingService, ObjectStorageClient objectStorageClient) {
+                         ImageProcessingService imageProcessingService, ObjectStorageClient objectStorageClient,
+                         TicketTypeRepository ticketTypeRepository, BatchRepository batchRepository) {
         this.eventRepository = eventRepository;
         this.companyRepository = companyRepository;
         this.htmlSanitizerService = htmlSanitizerService;
         this.eventCancellationProducer = eventCancellationProducer;
         this.imageProcessingService = imageProcessingService;
         this.objectStorageClient = objectStorageClient;
+        this.ticketTypeRepository = ticketTypeRepository;
+        this.batchRepository = batchRepository;
     }
 
     @Transactional
@@ -121,6 +129,7 @@ public class EventService {
         Event event = findOrThrow(id);
         requireOwner(event, currentUserCompanyId);
         requirePaymentAccount(currentUserCompanyId);
+        requireSellableTicketType(id);
         event.publish();
         return toOutput(event);
     }
@@ -176,6 +185,17 @@ public class EventService {
     private void requireCompany(UUID companyId) {
         if (companyId == null) {
             throw new ResponseStatusException(NOT_FOUND, "Crie uma empresa antes de criar um evento.");
+        }
+    }
+
+    /** Só publica o evento se ele tiver pelo menos um tipo de ingresso com pelo menos um lote. */
+    private void requireSellableTicketType(UUID eventId) {
+        boolean hasSellable = ticketTypeRepository.findByEventIdOrderByDisplayOrderAsc(eventId).stream()
+                .map(TicketType::getId)
+                .anyMatch(batchRepository::existsByTicketTypeId);
+        if (!hasSellable) {
+            throw new ResponseStatusException(BAD_REQUEST,
+                    "Adicione ao menos um tipo de ingresso com um lote antes de publicar o evento.");
         }
     }
 

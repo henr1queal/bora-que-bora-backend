@@ -21,4 +21,6 @@ public interface BatchRepository extends JpaRepository<Batch, UUID> {
     List<Batch> findByStatusAndEndsAtBefore(BatchStatus status, Instant instant);
 
     List<Batch> findByTicketTypeIdOrderBySequenceAsc(UUID ticketTypeId);
+
+    boolean existsByTicketTypeId(UUID ticketTypeId);
 }
