@@ -14,7 +14,8 @@
     { "key": "eventId", "value": "" },
     { "key": "ticketTypeId", "value": "" },
     { "key": "batchId", "value": "" },
-    { "key": "reservationId", "value": "" }
+    { "key": "reservationId", "value": "" },
+    { "key": "orderId", "value": "" }
   ],
   "item": [
     {
@@ -201,6 +202,21 @@
             },
             "url": "{{baseUrlCore}}/events/{{eventId}}"
           }
+        },
+        {
+          "name": "Upload de imagem do evento (multipart)",
+          "request": {
+            "method": "POST",
+            "body": {
+              "mode": "formdata",
+              "formdata": [{ "key": "file", "type": "file", "src": "" }]
+            },
+            "url": "{{baseUrlCore}}/events/{{eventId}}/image"
+          }
+        },
+        {
+          "name": "Listar pedidos do evento (dono, precisa de OCI configurada pra ter passado do rascunho com sucesso)",
+          "request": { "method": "GET", "url": "{{baseUrlCore}}/events/{{eventId}}/orders" }
         }
       ]
     },
@@ -337,6 +353,10 @@
         {
           "name": "Meus pedidos",
           "request": { "method": "GET", "url": "{{baseUrlCore}}/orders/me" }
+        },
+        {
+          "name": "Pedir estorno (dentro do prazo: 7 dias da compra, ou até 48h antes do evento)",
+          "request": { "method": "POST", "url": "{{baseUrlCore}}/orders/{{orderId}}/refund-request" }
         }
       ]
     },
