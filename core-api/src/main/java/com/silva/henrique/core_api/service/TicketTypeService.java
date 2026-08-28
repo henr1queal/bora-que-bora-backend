@@ -31,6 +31,7 @@ public class TicketTypeService {
     public TicketTypeOutput create(UUID eventId, UUID currentUserCompanyId, TicketTypeInput input) {
         Event event = eventService.findOrThrow(eventId);
         eventService.requireOwner(event, currentUserCompanyId);
+        eventService.requireDraft(event);
 
         TicketType ticketType = new TicketType(eventId, input.name(), input.displayOrder());
         ticketTypeRepository.save(ticketType);
@@ -50,7 +51,8 @@ public class TicketTypeService {
     @Transactional
     public TicketTypeOutput update(UUID id, UUID currentUserCompanyId, TicketTypeInput input) {
         TicketType ticketType = findOrThrow(id);
-        requireOwner(ticketType, currentUserCompanyId);
+        Event event = requireOwner(ticketType, currentUserCompanyId);
+        eventService.requireDraft(event);
 
         ticketType.setName(input.name());
         ticketType.setDisplayOrder(input.displayOrder());
@@ -60,7 +62,8 @@ public class TicketTypeService {
     @Transactional
     public TicketTypeOutput publish(UUID id, UUID currentUserCompanyId) {
         TicketType ticketType = findOrThrow(id);
-        requireOwner(ticketType, currentUserCompanyId);
+        Event event = requireOwner(ticketType, currentUserCompanyId);
+        eventService.requireDraft(event);
         ticketType.publish();
         return toOutput(ticketType);
     }
@@ -70,9 +73,11 @@ public class TicketTypeService {
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Tipo de ingresso não encontrado."));
     }
 
-    public void requireOwner(TicketType ticketType, UUID currentUserCompanyId) {
+    /** Retorna o evento dono pra quem precisar checar mais alguma coisa nele (ex.: status de rascunho). */
+    public Event requireOwner(TicketType ticketType, UUID currentUserCompanyId) {
         Event event = eventService.findOrThrow(ticketType.getEventId());
         eventService.requireOwner(event, currentUserCompanyId);
+        return event;
     }
 
     private TicketTypeOutput toOutput(TicketType ticketType) {

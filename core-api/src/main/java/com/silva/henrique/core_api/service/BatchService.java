@@ -3,6 +3,7 @@ package com.silva.henrique.core_api.service;
 import com.silva.henrique.core_api.domain.batch.Batch;
 import com.silva.henrique.core_api.domain.batch.BatchRepository;
 import com.silva.henrique.core_api.domain.batch.BatchStatus;
+import com.silva.henrique.core_api.domain.event.Event;
 import com.silva.henrique.core_api.domain.tickettype.TicketType;
 import com.silva.henrique.core_api.domain.tickettype.TicketTypeStatus;
 import com.silva.henrique.core_api.redis.BatchRedisPublisher;
@@ -25,19 +26,22 @@ public class BatchService {
 
     private final BatchRepository batchRepository;
     private final TicketTypeService ticketTypeService;
+    private final EventService eventService;
     private final BatchRedisPublisher batchRedisPublisher;
 
     public BatchService(BatchRepository batchRepository, TicketTypeService ticketTypeService,
-                         BatchRedisPublisher batchRedisPublisher) {
+                         EventService eventService, BatchRedisPublisher batchRedisPublisher) {
         this.batchRepository = batchRepository;
         this.ticketTypeService = ticketTypeService;
+        this.eventService = eventService;
         this.batchRedisPublisher = batchRedisPublisher;
     }
 
     @Transactional
     public BatchOutput create(UUID ticketTypeId, UUID currentUserCompanyId, BatchInput input) {
         TicketType ticketType = ticketTypeService.findOrThrow(ticketTypeId);
-        ticketTypeService.requireOwner(ticketType, currentUserCompanyId);
+        Event event = ticketTypeService.requireOwner(ticketType, currentUserCompanyId);
+        eventService.requireDraft(event);
 
         boolean sequenceTaken = batchRepository.findByTicketTypeIdOrderBySequenceAsc(ticketTypeId).stream()
                 .anyMatch(b -> b.getSequence() == input.sequence());
@@ -85,7 +89,8 @@ public class BatchService {
     public BatchOutput update(UUID id, UUID currentUserCompanyId, BatchInput input) {
         Batch batch = findOrThrow(id);
         TicketType ticketType = ticketTypeService.findOrThrow(batch.getTicketTypeId());
-        ticketTypeService.requireOwner(ticketType, currentUserCompanyId);
+        Event event = ticketTypeService.requireOwner(ticketType, currentUserCompanyId);
+        eventService.requireDraft(event);
 
         if (batch.getStatus() != BatchStatus.SCHEDULED) {
             throw new ResponseStatusException(CONFLICT, "Só é possível editar um lote antes dele ser ativado.");

@@ -20,6 +20,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
+import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
 @Service
@@ -93,6 +94,10 @@ public class EventService {
         Event event = findOrThrow(id);
         requireOwner(event, currentUserCompanyId);
 
+        if (event.getStatus() != EventStatus.DRAFT && !event.getStartsAt().equals(input.startsAt())) {
+            throw new ResponseStatusException(CONFLICT, "Não é possível alterar a data/hora de um evento já publicado.");
+        }
+
         event.setName(input.name());
         event.setDescription(htmlSanitizerService.sanitize(input.description()));
         event.setState(input.state());
@@ -128,6 +133,13 @@ public class EventService {
     public void requireOwner(Event event, UUID currentUserCompanyId) {
         if (currentUserCompanyId == null || !event.getCompanyId().equals(currentUserCompanyId)) {
             throw new AccessDeniedException("Você não é o dono deste evento.");
+        }
+    }
+
+    /** Tipos de ingresso e lotes só podem ser criados/editados enquanto o evento ainda não foi publicado. */
+    public void requireDraft(Event event) {
+        if (event.getStatus() != EventStatus.DRAFT) {
+            throw new ResponseStatusException(CONFLICT, "Só é possível alterar isso enquanto o evento estiver em rascunho.");
         }
     }
 
