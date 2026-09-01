@@ -57,7 +57,16 @@ Consome o checkout do Kafka, resolve o preço autoritativo em Postgres (nunca co
 
 ## Rodando localmente
 
-Suba só a infra e rode os três módulos Spring Boot direto na IDE (mais rápido para debugar):
+```bash
+cp .env.example .env
+docker compose up -d --build
+```
+
+Isso sobe a stack inteira: `nginx`, `core-api` (`localhost:8081`), `tickets-api` (via nginx, `localhost/tickets/*`), `worker-bookings`, Postgres, Redis e Kafka. Nada em `.env` é obrigatório pro fluxo básico — o gateway de pagamento fica em modo `mock` por padrão.
+
+Em profile `dev` (default do compose), o `core-api` roda um seeder na subida: se ainda não existir, cria um usuário produtor (`demo@boraquebora.dev` / `Demo1234!`) com empresa e um evento já publicado (com ingresso e lote ativo) — pronto pra testar sem precisar montar dado nenhum na mão.
+
+Preferir rodar os módulos Spring Boot direto na IDE (mais rápido pra debugar)? Suba só a infra:
 
 ```bash
 docker compose up -d postgres-shard-1 redis kafka
@@ -65,18 +74,23 @@ docker compose up -d postgres-shard-1 redis kafka
 
 Cada módulo tem defaults em `application.properties` que apontam para `localhost` nas portas expostas pelo compose (Postgres em `5431`, Redis em `6379`, Kafka em `9094`/`9092`). Não precisa configurar nada extra na IDE além da JDK 21.
 
-Ou suba a stack inteira containerizada (simula o ambiente da VPS, útil para validar antes de um deploy):
+O frontend (Next.js) fica num repositório separado, `bora-que-bora` — veja o README de lá.
 
-```bash
-docker compose up --build -d postgres-shard-1 redis kafka core-api worker-bookings tickets-api nginx
-```
+### Testando pagamentos reais (Asaas sandbox)
 
-Endpoints ficam em `localhost:8081` (`core-api`) e `localhost/tickets/*` (`tickets-api`, via nginx).
+Por padrão `PAYMENT_GATEWAY=mock` já cobre o fluxo de ponta a ponta sem depender de nada externo. Pra testar com o gateway real da Asaas:
+
+1. Preencha `ASAAS_API_KEY` (sandbox) no `.env`.
+2. A Asaas exige que as URLs de retorno do checkout e o webhook sejam públicas https (rejeita `localhost`) — suba um túnel com [ngrok](https://ngrok.com) (`NGROK_AUTHTOKEN` no `.env`, serviço `ngrok` já incluso no compose, aponta pro `worker-bookings:8082`).
+3. Preencha `ASAAS_PUBLIC_URL` no `.env` com a URL gerada pelo túnel e `PAYMENT_GATEWAY=asaas`.
+4. Cadastre o webhook no painel do sandbox da Asaas apontando pra `<ASAAS_PUBLIC_URL>/webhooks/asaas`, com o mesmo valor de `ASAAS_WEBHOOK_AUTH_TOKEN` do `.env`.
+
+A URL do ngrok muda a cada restart do container (plano free) — repita os passos 3–4 quando isso acontecer.
 
 ## Fluxo de compra (resumo)
 
-1. `POST /auth/register` ou `/auth/login` no `core-api` → token.
-2. `POST /companies`, `POST /events`, `POST /events/{id}/publish`, `POST /events/{eventId}/ticket-types`, `.../publish`, `POST /ticket-types/{id}/batches` → monta o catálogo. O primeiro lote de uma série já nasce `ACTIVE` e publica preço/estoque no Redis.
+1. `POST /auth/register` ou `/auth/login` no `core-api` → cookie de sessão.
+2. `POST /companies`, `POST /events`, `POST /events/{eventId}/ticket-types`, `POST /ticket-types/{id}/batches`, `POST /events/{id}/publish` → monta o catálogo. Tipo de ingresso e lote só podem ser criados/editados enquanto o evento está em rascunho; publicar exige que já exista ao menos um tipo de ingresso com um lote. O primeiro lote de uma série já nasce `ACTIVE` e publica preço/estoque no Redis.
 3. `POST /tickets/booking` no `tickets-api` (via nginx) → reserva atômica, retorna `reservationId`.
 4. `POST /tickets/checkout` → publica no Kafka, `worker-bookings` persiste o `Order` de forma assíncrona.
 5. `GET /orders/me` no `core-api` → pedidos do usuário (lê a tabela que o `worker-bookings` escreve).
@@ -88,11 +102,16 @@ Endpoints ficam em `localhost:8081` (`core-api`) e `localhost/tickets/*` (`ticke
 | `JWT_SECRET` | core-api | (dev only) | Segredo HS256 — **sobrescrever em produção**, mínimo 32 bytes |
 | `JWT_ACCESS_EXPIRATION_MINUTES` | core-api | 15 | Validade do access token |
 | `JWT_REFRESH_EXPIRATION_DAYS` | core-api | 30 | Validade do refresh token |
+| `FRONTEND_ORIGIN` | core-api, worker-bookings | `http://localhost:3000` | Origin liberado no CORS (com cookie) e destino do redirect pós-checkout |
+| `COOKIE_SECURE` | core-api | `false` | `true` em produção (HTTPS) — exigido pro cookie `Secure` |
 | `SERVICE_FEE_PERCENTAGE` | worker-bookings | 10 | Taxa de conveniência (%) sobre o subtotal |
 | `PAYMENT_GATEWAY` | worker-bookings | `mock` | `mock` (dev local, sem depender da Asaas) ou `asaas` (cria checkout de verdade) |
 | `ASAAS_BASE_URL` | worker-bookings | `https://api-sandbox.asaas.com` | trocar pra `https://api.asaas.com` em produção |
 | `ASAAS_API_KEY` | worker-bookings | (vazio) | `access_token` da conta principal Asaas — **obrigatório em produção** |
+| `ASAAS_PUBLIC_URL` | worker-bookings | (vazio) | URL pública (https) do túnel do webhook — só p/ `PAYMENT_GATEWAY=asaas` (ver "Testando pagamentos reais") |
+| `NGROK_AUTHTOKEN` | serviço `ngrok` | (vazio) | authtoken de https://dashboard.ngrok.com — só p/ testar pagamento real localmente |
 | `ASAAS_WEBHOOK_AUTH_TOKEN` | worker-bookings | (dev only) | token que a Asaas devolve no header `asaas-access-token` em cada webhook — **sobrescrever em produção**, e registrar o mesmo valor ao criar o webhook na Asaas (`POST /v3/webhooks`) |
+| `OCI_S3_*` | core-api | (vazio) | credenciais da Oracle Object Storage (upload de imagem de capa do evento) — vazio desabilita o upload (503) sem quebrar o resto |
 | `RESERVATION_HOLD_MINUTES` | tickets-api | 5 | Janela de uma reserva antes de expirar |
 | `POSTGRES_HOST` / `POSTGRES_PORT` | core-api, worker-bookings | localhost / 5431 | Dentro do compose: `postgres-shard-1` / `5432` |
 | `REDIS_HOST` | core-api, tickets-api | localhost | Dentro do compose: `redis` |
@@ -101,6 +120,6 @@ Endpoints ficam em `localhost:8081` (`core-api`) e `localhost/tickets/*` (`ticke
 ## Limitações conhecidas (trade-offs deliberados do MVP)
 
 - **Sharding**: só `postgres-shard-1` está em uso. Lógica de roteamento por shard não foi implementada — seria abstração prematura sem volume real que a justifique.
-- **Gateway de pagamento**: `PaymentGateway` (`worker-bookings`) tem duas implementações — `MockPaymentGateway` (default, `payment.gateway=mock`) e `AsaasPaymentGateway` (real, `payment.gateway=asaas`). Split de pagamento via Asaas: a produtora cria a própria conta Asaas por fora e só cola o `walletId` dela (`POST /companies/{id}/payment-account`, no `core-api`) — a plataforma nunca cria subconta em nome dela (isso exigiria a conta principal ser CNPJ). Publicar um evento (`POST /events/{id}/publish`) exige que a empresa já tenha um `walletId` vinculado. No checkout (`POST /tickets/checkout`), o comprador manda nome/e-mail/CPF/telefone/endereço em vez de dado de cartão — o `worker-bookings` cria um Checkout hospedado na Asaas (`POST /v3/checkouts`, com `splits`) e o comprador paga direto lá, fora do nosso sistema. O pedido nasce `PENDING` com um `paymentUrl`; só vira `PAID` (e só aí o estoque é decrementado) quando o webhook `POST /webhooks/asaas` confirma — autenticado por token (`ASAAS_WEBHOOK_AUTH_TOKEN`) e idempotente (update condicional, reentrega de webhook não duplica efeito). URLs de `callback` do checkout ainda são placeholders — trocar quando o frontend existir. Resolver o ID do *payment* pro estorno funcionar por completo ainda não foi implementado (fica pra quando formos mexer no fluxo de cancelamento/estorno de verdade).
+- **Gateway de pagamento**: `PaymentGateway` (`worker-bookings`) tem duas implementações — `MockPaymentGateway` (default, `payment.gateway=mock`) e `AsaasPaymentGateway` (real, `payment.gateway=asaas` — já testado de ponta a ponta contra o sandbox, split incluso). Split de pagamento via Asaas: a produtora cria a própria conta Asaas por fora e só cola o `walletId` dela (`POST /companies/{id}/payment-account`, no `core-api`) — a plataforma nunca cria subconta em nome dela (isso exigiria a conta principal ser CNPJ; o `walletId` colado ainda não é validado como real, fica pra depois). Publicar um evento (`POST /events/{id}/publish`) exige que a empresa já tenha um `walletId` vinculado. No checkout (`POST /tickets/checkout`), o comprador manda nome/e-mail/CPF/telefone/endereço em vez de dado de cartão — o `worker-bookings` cria um Checkout hospedado na Asaas (`POST /v3/checkouts`, com `splits`) e o comprador paga direto lá, fora do nosso sistema. O pedido nasce `PENDING` com um `paymentUrl`; só vira `PAID` (e só aí o estoque é decrementado) quando o webhook `POST /webhooks/asaas` confirma — autenticado por token (`ASAAS_WEBHOOK_AUTH_TOKEN`) e idempotente (update condicional, reentrega de webhook não duplica efeito). Ver seção "Testando pagamentos reais" acima pra expor o webhook publicamente via ngrok. Resolver o ID do *payment* pro estorno funcionar por completo ainda não foi implementado (fica pra quando formos mexer no fluxo de cancelamento/estorno de verdade) — **conhecido atualmente com bug: estorno falha ao cancelar evento**.
 - **Consistência Postgres↔Redis do estoque**: durante a janela em que um lote está `ACTIVE`, a verdade "quente" do estoque é o Redis; o Postgres só reflete o estoque real quando o `worker-bookings` confirma um pedido pago.
 - **nginx** só está configurado para o `tickets-api`. Colocar o `core-api` atrás do mesmo domínio público é trabalho isolado, futuro.

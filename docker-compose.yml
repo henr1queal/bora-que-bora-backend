@@ -110,6 +110,16 @@ services:
       - postgres-shard-1
       - kafka
 
+  ngrok:
+    image: ngrok/ngrok:latest
+    command: http worker-bookings:8082 --log stdout
+    environment:
+      - NGROK_AUTHTOKEN=${NGROK_AUTHTOKEN:-}
+    ports:
+      - "4040:4040"
+    depends_on:
+      - worker-bookings
+
 volumes:
   postgres_shard1_data:
   postgres_shard2_data:
