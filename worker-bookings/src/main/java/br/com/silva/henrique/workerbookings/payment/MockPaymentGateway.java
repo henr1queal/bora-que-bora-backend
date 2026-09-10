@@ -21,4 +21,9 @@ public class MockPaymentGateway implements PaymentGateway {
     public PaymentResult refund(UUID orderId, String paymentReference, BigDecimal amount) {
         return new PaymentResult(true, "mock-refund-" + UUID.randomUUID(), "ok");
     }
+
+    @Override
+    public String resolvePaymentId(String checkoutId) {
+        return "mock-payment-" + checkoutId;
+    }
 }

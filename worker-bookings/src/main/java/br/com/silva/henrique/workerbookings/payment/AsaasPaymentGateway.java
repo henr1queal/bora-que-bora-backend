@@ -2,6 +2,7 @@ package br.com.silva.henrique.workerbookings.payment;
 
 import br.com.silva.henrique.workerbookings.payment.asaas.AsaasCheckoutRequest;
 import br.com.silva.henrique.workerbookings.payment.asaas.AsaasCheckoutResponse;
+import br.com.silva.henrique.workerbookings.payment.asaas.AsaasPaymentListResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -75,6 +76,29 @@ public class AsaasPaymentGateway implements PaymentGateway {
             return new PaymentResult(true, paymentReference, "ok");
         } catch (RestClientResponseException ex) {
             return new PaymentResult(false, paymentReference, ex.getResponseBodyAsString());
+        }
+    }
+
+    /**
+     * O Checkout Session da Asaas não é o Payment — o refund precisa do id do Payment, que só existe
+     * depois que o checkout é efetivamente pago. Resolve via GET /v3/payments?checkoutSession={id}
+     * (confirmado contra o sandbox real: retorna o payment associado àquele checkout).
+     */
+    @Override
+    public String resolvePaymentId(String checkoutId) {
+        try {
+            AsaasPaymentListResponse response = restClient.get()
+                    .uri("/v3/payments?checkoutSession={id}", checkoutId)
+                    .retrieve()
+                    .body(AsaasPaymentListResponse.class);
+            if (response == null || response.data().isEmpty()) {
+                throw new ResponseStatusException(BAD_GATEWAY,
+                        "Nenhum payment encontrado na Asaas pro checkout " + checkoutId);
+            }
+            return response.data().get(0).id();
+        } catch (RestClientResponseException ex) {
+            throw new ResponseStatusException(BAD_GATEWAY,
+                    "Falha ao resolver payment na Asaas: " + ex.getResponseBodyAsString(), ex);
         }
     }
 }

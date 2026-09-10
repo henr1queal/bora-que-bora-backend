@@ -23,12 +23,23 @@ public class RefundService {
 
     public void refundOne(Order order) {
         try {
-            PaymentResult result = paymentGateway.refund(order.getId(), order.getPaymentReference(), order.getTotalAmount());
+            String paymentReference = resolvePaymentReference(order);
+            PaymentResult result = paymentGateway.refund(order.getId(), paymentReference, order.getTotalAmount());
             order.setStatus(result.success() ? "REFUNDED" : "REFUND_FAILED");
         } catch (RuntimeException e) {
             log.error("Falha ao estornar pedido {}", order.getId(), e);
             order.setStatus("REFUND_FAILED");
         }
         orderRepository.save(order);
+    }
+
+    /** Pedidos pagos antes desta correção podem não ter o paymentReference resolvido ainda — resolve agora. */
+    private String resolvePaymentReference(Order order) {
+        if (order.getPaymentReference() != null) {
+            return order.getPaymentReference();
+        }
+        String paymentReference = paymentGateway.resolvePaymentId(order.getAsaasCheckoutId());
+        order.setPaymentReference(paymentReference);
+        return paymentReference;
     }
 }

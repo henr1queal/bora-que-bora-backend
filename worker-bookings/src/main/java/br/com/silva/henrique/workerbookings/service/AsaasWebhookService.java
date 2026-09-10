@@ -3,6 +3,7 @@ package br.com.silva.henrique.workerbookings.service;
 import br.com.silva.henrique.workerbookings.domain.BatchStockRepository;
 import br.com.silva.henrique.workerbookings.domain.Order;
 import br.com.silva.henrique.workerbookings.domain.OrderRepository;
+import br.com.silva.henrique.workerbookings.payment.PaymentGateway;
 import br.com.silva.henrique.workerbookings.records.AsaasWebhookEventDTO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,10 +17,13 @@ public class AsaasWebhookService {
 
     private final OrderRepository orderRepository;
     private final BatchStockRepository batchStockRepository;
+    private final PaymentGateway paymentGateway;
 
-    public AsaasWebhookService(OrderRepository orderRepository, BatchStockRepository batchStockRepository) {
+    public AsaasWebhookService(OrderRepository orderRepository, BatchStockRepository batchStockRepository,
+                                PaymentGateway paymentGateway) {
         this.orderRepository = orderRepository;
         this.batchStockRepository = batchStockRepository;
+        this.paymentGateway = paymentGateway;
     }
 
     @Transactional
@@ -42,6 +46,17 @@ public class AsaasWebhookService {
         }
         Order order = orderRepository.findByAsaasCheckoutId(checkoutId).orElseThrow();
         batchStockRepository.decrementAvailable(order.getBatchId(), order.getQuantity());
+
+        // melhor-esforço: se falhar, o pedido já está PAID e o estoque já baixou (o que importa) —
+        // RefundService resolve isso sob demanda depois, na hora de um estorno.
+        try {
+            order.setPaymentReference(paymentGateway.resolvePaymentId(checkoutId));
+            orderRepository.save(order);
+        } catch (RuntimeException e) {
+            log.warn("Não foi possível resolver o payment id da Asaas pro checkout {} agora — vai ser " +
+                    "resolvido na hora do estorno, se precisar.", checkoutId, e);
+        }
+
         log.info("Pedido {} confirmado como PAID (checkout {}, evento {}).", order.getId(), checkoutId, eventId);
     }
 

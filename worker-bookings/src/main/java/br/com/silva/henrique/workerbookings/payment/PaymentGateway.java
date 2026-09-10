@@ -9,4 +9,7 @@ public interface PaymentGateway {
                                     String producerWalletId, BuyerData buyer);
 
     PaymentResult refund(UUID orderId, String paymentReference, BigDecimal amount);
+
+    /** Resolve o id do Payment real a partir do id do Checkout Session — necessário pro refund funcionar. */
+    String resolvePaymentId(String checkoutId);
 }
