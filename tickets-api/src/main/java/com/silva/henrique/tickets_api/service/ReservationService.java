@@ -67,6 +67,7 @@ public class ReservationService {
         int remaining = code;
         String batchId = result.get(1);
         String reservationId = UUID.randomUUID().toString();
+        Instant expiresAt = Instant.now().plus(holdMinutes, ChronoUnit.MINUTES);
 
         Map<String, String> hold = new HashMap<>();
         hold.put("batchId", batchId);
@@ -74,7 +75,7 @@ public class ReservationService {
         hold.put("eventId", request.eventId());
         hold.put("quantity", String.valueOf(request.quantity()));
         hold.put("userId", request.userId());
-        hold.put("expiresAt", String.valueOf(Instant.now().plus(holdMinutes, ChronoUnit.MINUTES).toEpochMilli()));
+        hold.put("expiresAt", String.valueOf(expiresAt.toEpochMilli()));
         hold.put("status", "HELD");
 
         redisTemplate.opsForHash().putAll(RESERVATION_KEY_PREFIX + reservationId, hold);
@@ -83,7 +84,7 @@ public class ReservationService {
             checkoutProducer.sendBatchSoldOut(new BatchSoldOutEventDTO(batchId, request.ticketTypeId(), request.eventId()));
         }
 
-        return new ReservationResponseDTO(reservationId, batchId, request.quantity());
+        return new ReservationResponseDTO(reservationId, batchId, request.quantity(), expiresAt);
     }
 
     public void checkout(CheckoutRequestDTO request) {
