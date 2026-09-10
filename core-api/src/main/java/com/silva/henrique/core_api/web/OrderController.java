@@ -2,7 +2,9 @@ package com.silva.henrique.core_api.web;
 
 import com.silva.henrique.core_api.security.CurrentUser;
 import com.silva.henrique.core_api.service.OrderService;
+import com.silva.henrique.core_api.service.TicketService;
 import com.silva.henrique.core_api.web.dto.OrderOutput;
+import com.silva.henrique.core_api.web.dto.TicketOutput;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -13,6 +15,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -20,9 +23,11 @@ import java.util.UUID;
 public class OrderController {
 
     private final OrderService orderService;
+    private final TicketService ticketService;
 
-    public OrderController(OrderService orderService) {
+    public OrderController(OrderService orderService, TicketService ticketService) {
         this.orderService = orderService;
+        this.ticketService = ticketService;
     }
 
     @GetMapping("/me")
@@ -34,5 +39,10 @@ public class OrderController {
     public ResponseEntity<Void> requestRefund(@PathVariable UUID id) {
         orderService.requestRefund(id, CurrentUser.id());
         return ResponseEntity.accepted().build();
+    }
+
+    @GetMapping("/{id}/tickets")
+    public ResponseEntity<List<TicketOutput>> tickets(@PathVariable UUID id) {
+        return ResponseEntity.ok(ticketService.listForOrder(id, CurrentUser.id()));
     }
 }

@@ -1,0 +1,16 @@
+package com.silva.henrique.core_api.web.dto;
+
+import com.silva.henrique.core_api.domain.ticket.TicketStatus;
+
+import java.time.Instant;
+import java.util.UUID;
+
+public record TicketOutput(
+        UUID id,
+        UUID orderId,
+        UUID eventId,
+        int sequenceInOrder,
+        String code,
+        TicketStatus status,
+        Instant usedAt) {
+}

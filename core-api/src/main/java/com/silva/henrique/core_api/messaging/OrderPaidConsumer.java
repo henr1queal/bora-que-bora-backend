@@ -1,0 +1,43 @@
+package com.silva.henrique.core_api.messaging;
+
+import com.silva.henrique.core_api.domain.order.Order;
+import com.silva.henrique.core_api.domain.order.OrderRepository;
+import com.silva.henrique.core_api.service.TicketService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
+
+import java.util.UUID;
+
+@Component
+public class OrderPaidConsumer {
+
+    private static final Logger log = LoggerFactory.getLogger(OrderPaidConsumer.class);
+
+    private final ObjectMapper objectMapper;
+    private final OrderRepository orderRepository;
+    private final TicketService ticketService;
+
+    public OrderPaidConsumer(ObjectMapper objectMapper, OrderRepository orderRepository, TicketService ticketService) {
+        this.objectMapper = objectMapper;
+        this.orderRepository = orderRepository;
+        this.ticketService = ticketService;
+    }
+
+    @KafkaListener(topics = "order-paid", groupId = "core-api-order-paid")
+    public void onOrderPaid(String jsonMessage) {
+        OrderPaidMessage message = objectMapper.readValue(jsonMessage, OrderPaidMessage.class);
+        UUID orderId = UUID.fromString(message.orderId());
+
+        Order order = orderRepository.findById(orderId).orElse(null);
+        if (order == null) {
+            log.warn("Pedido {} não encontrado pra gerar ingressos.", orderId);
+            return;
+        }
+
+        ticketService.generateForOrder(orderId, order.getEventId(), order.getTicketTypeId(), order.getBatchId(),
+                order.getBuyerUserId(), order.getQuantity());
+    }
+}

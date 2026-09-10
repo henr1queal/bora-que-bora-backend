@@ -41,11 +41,13 @@ public class EventService {
     private final ObjectStorageClient objectStorageClient;
     private final TicketTypeRepository ticketTypeRepository;
     private final BatchRepository batchRepository;
+    private final TicketService ticketService;
 
     public EventService(EventRepository eventRepository, CompanyRepository companyRepository,
                          HtmlSanitizerService htmlSanitizerService, EventCancellationProducer eventCancellationProducer,
                          ImageProcessingService imageProcessingService, ObjectStorageClient objectStorageClient,
-                         TicketTypeRepository ticketTypeRepository, BatchRepository batchRepository) {
+                         TicketTypeRepository ticketTypeRepository, BatchRepository batchRepository,
+                         TicketService ticketService) {
         this.eventRepository = eventRepository;
         this.companyRepository = companyRepository;
         this.htmlSanitizerService = htmlSanitizerService;
@@ -54,6 +56,7 @@ public class EventService {
         this.objectStorageClient = objectStorageClient;
         this.ticketTypeRepository = ticketTypeRepository;
         this.batchRepository = batchRepository;
+        this.ticketService = ticketService;
     }
 
     @Transactional
@@ -139,6 +142,7 @@ public class EventService {
         Event event = findOrThrow(id);
         requireOwner(event, currentUserCompanyId);
         event.cancel();
+        ticketService.cancelForEvent(event.getId());
         eventCancellationProducer.publish(event.getId());
         return toOutput(event);
     }

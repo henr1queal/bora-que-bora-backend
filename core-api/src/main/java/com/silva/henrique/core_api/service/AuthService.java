@@ -27,14 +27,17 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final RefreshTokenService refreshTokenService;
+    private final CompanyMemberService companyMemberService;
 
     public AuthService(UserRepository userRepository, CompanyRepository companyRepository, PasswordEncoder passwordEncoder,
-                        JwtService jwtService, RefreshTokenService refreshTokenService) {
+                        JwtService jwtService, RefreshTokenService refreshTokenService,
+                        CompanyMemberService companyMemberService) {
         this.userRepository = userRepository;
         this.companyRepository = companyRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.refreshTokenService = refreshTokenService;
+        this.companyMemberService = companyMemberService;
     }
 
     @Transactional
@@ -44,6 +47,7 @@ public class AuthService {
         }
         User user = new User(request.name(), request.email(), passwordEncoder.encode(request.password()));
         userRepository.save(user);
+        companyMemberService.activatePendingInvites(request.email(), user.getId());
         return issueTokens(user);
     }
 

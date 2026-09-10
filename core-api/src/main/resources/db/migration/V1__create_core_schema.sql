@@ -78,3 +78,44 @@ CREATE TABLE batches (
 CREATE INDEX ix_batches_ticket_type_id ON batches(ticket_type_id);
 -- garante no máximo 1 lote ACTIVE por tipo de ingresso
 CREATE UNIQUE INDEX ux_batches_active_per_ticket_type ON batches(ticket_type_id) WHERE status = 'ACTIVE';
+
+-- equipe da produtora autorizada a validar ingresso na portaria (dono já tem acesso via companies.owner_user_id)
+CREATE TABLE company_members (
+    id UUID PRIMARY KEY,
+    company_id UUID NOT NULL REFERENCES companies(id),
+    email VARCHAR(255) NOT NULL,
+    user_id UUID REFERENCES users(id),
+    role VARCHAR(20) NOT NULL DEFAULT 'STAFF',
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_company_members_role CHECK (role IN ('STAFF')),
+    CONSTRAINT ck_company_members_status CHECK (status IN ('PENDING','ACTIVE')),
+    CONSTRAINT ux_company_members_company_email UNIQUE (company_id, email)
+);
+CREATE INDEX ix_company_members_email ON company_members(email);
+CREATE INDEX ix_company_members_user_id ON company_members(user_id);
+
+-- um registro por unidade comprada (Order.quantity vira N Tickets) — gerado quando o worker-bookings
+-- confirma o pagamento (evento Kafka order-paid). "code" é o valor codificado no QR do ingresso.
+CREATE TABLE tickets (
+    id UUID PRIMARY KEY,
+    order_id UUID NOT NULL,
+    event_id UUID NOT NULL REFERENCES events(id),
+    ticket_type_id UUID NOT NULL REFERENCES ticket_types(id),
+    batch_id UUID NOT NULL,
+    buyer_user_id UUID NOT NULL REFERENCES users(id),
+    sequence_in_order INT NOT NULL,
+    code VARCHAR(32) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'VALID',
+    used_at TIMESTAMPTZ,
+    used_by_user_id UUID REFERENCES users(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_tickets_status CHECK (status IN ('VALID','USED','CANCELLED')),
+    CONSTRAINT ux_tickets_order_sequence UNIQUE (order_id, sequence_in_order),
+    CONSTRAINT ux_tickets_code UNIQUE (code)
+);
+CREATE INDEX ix_tickets_order_id ON tickets(order_id);
+CREATE INDEX ix_tickets_event_id ON tickets(event_id);
+CREATE INDEX ix_tickets_buyer_user_id ON tickets(buyer_user_id);

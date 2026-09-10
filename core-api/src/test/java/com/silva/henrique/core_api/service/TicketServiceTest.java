@@ -1,0 +1,232 @@
+package com.silva.henrique.core_api.service;
+
+import com.silva.henrique.core_api.domain.company.Company;
+import com.silva.henrique.core_api.domain.company.CompanyRepository;
+import com.silva.henrique.core_api.domain.companymember.CompanyMemberRepository;
+import com.silva.henrique.core_api.domain.companymember.CompanyMemberStatus;
+import com.silva.henrique.core_api.domain.event.BrazilianState;
+import com.silva.henrique.core_api.domain.event.Event;
+import com.silva.henrique.core_api.domain.event.EventRepository;
+import com.silva.henrique.core_api.domain.ticket.Ticket;
+import com.silva.henrique.core_api.domain.ticket.TicketRepository;
+import com.silva.henrique.core_api.domain.ticket.TicketStatus;
+import com.silva.henrique.core_api.domain.tickettype.TicketTypeRepository;
+import com.silva.henrique.core_api.domain.user.UserRepository;
+import com.silva.henrique.core_api.ticket.TicketPdfService;
+import com.silva.henrique.core_api.web.dto.TicketOutput;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class TicketServiceTest {
+
+    @Mock
+    private TicketRepository ticketRepository;
+    @Mock
+    private EventRepository eventRepository;
+    @Mock
+    private TicketTypeRepository ticketTypeRepository;
+    @Mock
+    private UserRepository userRepository;
+    @Mock
+    private CompanyRepository companyRepository;
+    @Mock
+    private CompanyMemberRepository companyMemberRepository;
+    @Mock
+    private TicketPdfService ticketPdfService;
+
+    private TicketService ticketService;
+
+    @BeforeEach
+    void setUp() {
+        ticketService = new TicketService(ticketRepository, eventRepository, ticketTypeRepository, userRepository,
+                companyRepository, companyMemberRepository, ticketPdfService, "http://localhost:3000");
+    }
+
+    private Event eventOf(UUID companyId) {
+        Event event = new Event(companyId, "Show Teste", "<p>x</p>", BrazilianState.AL, "Maceió", "Rua X",
+                Instant.now().plus(30, java.time.temporal.ChronoUnit.DAYS));
+        ReflectionTestUtils.setField(event, "id", UUID.randomUUID());
+        return event;
+    }
+
+    @Test
+    void generateForOrder_pedidoNovo_criaUmTicketPorUnidade() {
+        UUID orderId = UUID.randomUUID();
+        when(ticketRepository.existsByOrderId(orderId)).thenReturn(false);
+
+        ticketService.generateForOrder(orderId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), 3);
+
+        verify(ticketRepository, times(3)).save(any(Ticket.class));
+    }
+
+    @Test
+    void generateForOrder_pedidoJaTemTickets_naoDuplica() {
+        UUID orderId = UUID.randomUUID();
+        when(ticketRepository.existsByOrderId(orderId)).thenReturn(true);
+
+        ticketService.generateForOrder(orderId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), 3);
+
+        verify(ticketRepository, never()).save(any());
+    }
+
+    @Test
+    void checkin_donoDaEmpresa_validaComSucesso() {
+        UUID ownerId = UUID.randomUUID();
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId);
+        Ticket ticket = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), 1, "abc123");
+
+        when(ticketRepository.findByCode("abc123")).thenReturn(Optional.of(ticket));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(new Company(ownerId, "X", null, "a@a.com", "1")));
+        when(ticketRepository.markUsedIfValid("abc123", ownerId)).thenReturn(1);
+
+        ticketService.checkin("abc123", ownerId);
+
+        verify(ticketRepository).markUsedIfValid("abc123", ownerId);
+    }
+
+    @Test
+    void checkin_staffAtivoDaEmpresa_validaComSucesso() {
+        UUID staffUserId = UUID.randomUUID();
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId);
+        Ticket ticket = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), 1, "abc123");
+
+        when(ticketRepository.findByCode("abc123")).thenReturn(Optional.of(ticket));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        when(companyRepository.findById(companyId))
+                .thenReturn(Optional.of(new Company(UUID.randomUUID(), "X", null, "a@a.com", "1")));
+        when(companyMemberRepository.existsByCompanyIdAndUserIdAndStatus(companyId, staffUserId, CompanyMemberStatus.ACTIVE))
+                .thenReturn(true);
+        when(ticketRepository.markUsedIfValid("abc123", staffUserId)).thenReturn(1);
+
+        ticketService.checkin("abc123", staffUserId);
+
+        verify(ticketRepository).markUsedIfValid("abc123", staffUserId);
+    }
+
+    @Test
+    void checkin_usuarioNaoAutorizado_negaAcessoSemMarcarUsado() {
+        UUID intrusoId = UUID.randomUUID();
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId);
+        Ticket ticket = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), 1, "abc123");
+
+        when(ticketRepository.findByCode("abc123")).thenReturn(Optional.of(ticket));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        when(companyRepository.findById(companyId))
+                .thenReturn(Optional.of(new Company(UUID.randomUUID(), "X", null, "a@a.com", "1")));
+        when(companyMemberRepository.existsByCompanyIdAndUserIdAndStatus(eq(companyId), eq(intrusoId), any()))
+                .thenReturn(false);
+
+        assertThatThrownBy(() -> ticketService.checkin("abc123", intrusoId))
+                .isInstanceOf(AccessDeniedException.class);
+
+        verify(ticketRepository, never()).markUsedIfValid(any(), any());
+    }
+
+    @Test
+    void checkin_ingressoJaUsado_retorna409ComMensagemClara() {
+        UUID ownerId = UUID.randomUUID();
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId);
+        Ticket ticket = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), 1, "abc123");
+        ticket.setStatus(TicketStatus.USED);
+
+        when(ticketRepository.findByCode("abc123")).thenReturn(Optional.of(ticket));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(new Company(ownerId, "X", null, "a@a.com", "1")));
+        when(ticketRepository.markUsedIfValid("abc123", ownerId)).thenReturn(0);
+
+        assertThatThrownBy(() -> ticketService.checkin("abc123", ownerId))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("já foi utilizado");
+    }
+
+    @Test
+    void checkin_ingressoCancelado_retorna409() {
+        UUID ownerId = UUID.randomUUID();
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId);
+        Ticket ticket = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), 1, "abc123");
+        ticket.setStatus(TicketStatus.CANCELLED);
+
+        when(ticketRepository.findByCode("abc123")).thenReturn(Optional.of(ticket));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(new Company(ownerId, "X", null, "a@a.com", "1")));
+        when(ticketRepository.markUsedIfValid("abc123", ownerId)).thenReturn(0);
+
+        assertThatThrownBy(() -> ticketService.checkin("abc123", ownerId))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("cancelado");
+    }
+
+    @Test
+    void listForOrder_naoEDoComprador_negaAcesso() {
+        UUID orderId = UUID.randomUUID();
+        UUID buyerUserId = UUID.randomUUID();
+        UUID outroUserId = UUID.randomUUID();
+        Ticket ticket = new Ticket(orderId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), buyerUserId, 1, "abc");
+        when(ticketRepository.findByOrderIdOrderBySequenceInOrder(orderId)).thenReturn(List.of(ticket));
+
+        assertThatThrownBy(() -> ticketService.listForOrder(orderId, outroUserId))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void listForOrder_comprador_retornaOsTickets() {
+        UUID orderId = UUID.randomUUID();
+        UUID buyerUserId = UUID.randomUUID();
+        Ticket ticket = new Ticket(orderId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), buyerUserId, 1, "abc");
+        when(ticketRepository.findByOrderIdOrderBySequenceInOrder(orderId)).thenReturn(List.of(ticket));
+
+        List<TicketOutput> result = ticketService.listForOrder(orderId, buyerUserId);
+
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).code()).isEqualTo("abc");
+    }
+
+    @Test
+    void cancelForOrder_delegaPraORepositorio() {
+        UUID orderId = UUID.randomUUID();
+        ticketService.cancelForOrder(orderId);
+        verify(ticketRepository).cancelAllByOrderId(orderId);
+    }
+
+    @Test
+    void cancelForEvent_delegaPraORepositorio() {
+        UUID eventId = UUID.randomUUID();
+        ticketService.cancelForEvent(eventId);
+        verify(ticketRepository).cancelAllByEventId(eventId);
+    }
+}

@@ -26,13 +26,15 @@ public class OrderService {
     private final EventService eventService;
     private final UserRepository userRepository;
     private final OrderRefundProducer orderRefundProducer;
+    private final TicketService ticketService;
 
     public OrderService(OrderRepository orderRepository, EventService eventService, UserRepository userRepository,
-                         OrderRefundProducer orderRefundProducer) {
+                         OrderRefundProducer orderRefundProducer, TicketService ticketService) {
         this.orderRepository = orderRepository;
         this.eventService = eventService;
         this.userRepository = userRepository;
         this.orderRefundProducer = orderRefundProducer;
+        this.ticketService = ticketService;
     }
 
     public Page<OrderOutput> listMine(UUID buyerUserId, Pageable pageable) {
@@ -80,6 +82,7 @@ public class OrderService {
         }
 
         orderRefundProducer.publish(orderId);
+        ticketService.cancelForOrder(orderId);
     }
 
     private OrderOutput toOutput(Order order, String buyerName, String buyerEmail) {

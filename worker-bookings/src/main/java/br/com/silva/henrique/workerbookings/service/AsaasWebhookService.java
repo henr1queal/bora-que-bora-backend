@@ -22,15 +22,17 @@ public class AsaasWebhookService {
     private final PaymentGateway paymentGateway;
     private final UserRepository userRepository;
     private final EmailService emailService;
+    private final OrderPaidProducer orderPaidProducer;
 
     public AsaasWebhookService(OrderRepository orderRepository, BatchStockRepository batchStockRepository,
                                 PaymentGateway paymentGateway, UserRepository userRepository,
-                                EmailService emailService) {
+                                EmailService emailService, OrderPaidProducer orderPaidProducer) {
         this.orderRepository = orderRepository;
         this.batchStockRepository = batchStockRepository;
         this.paymentGateway = paymentGateway;
         this.userRepository = userRepository;
         this.emailService = emailService;
+        this.orderPaidProducer = orderPaidProducer;
     }
 
     @Transactional
@@ -66,6 +68,8 @@ public class AsaasWebhookService {
 
         userRepository.findById(order.getBuyerUserId())
                 .ifPresent(buyer -> emailService.sendPurchaseConfirmed(buyer.getEmail(), order.getQuantity(), order.getTotalAmount()));
+
+        orderPaidProducer.publish(order.getId());
 
         log.info("Pedido {} confirmado como PAID (checkout {}, evento {}).", order.getId(), checkoutId, eventId);
     }
