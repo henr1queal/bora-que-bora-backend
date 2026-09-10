@@ -2,6 +2,8 @@ package br.com.silva.henrique.workerbookings.service;
 
 import br.com.silva.henrique.workerbookings.domain.Order;
 import br.com.silva.henrique.workerbookings.domain.OrderRepository;
+import br.com.silva.henrique.workerbookings.domain.UserRepository;
+import br.com.silva.henrique.workerbookings.email.EmailService;
 import br.com.silva.henrique.workerbookings.payment.PaymentGateway;
 import br.com.silva.henrique.workerbookings.payment.PaymentResult;
 import org.slf4j.Logger;
@@ -15,10 +17,15 @@ public class RefundService {
 
     private final OrderRepository orderRepository;
     private final PaymentGateway paymentGateway;
+    private final UserRepository userRepository;
+    private final EmailService emailService;
 
-    public RefundService(OrderRepository orderRepository, PaymentGateway paymentGateway) {
+    public RefundService(OrderRepository orderRepository, PaymentGateway paymentGateway,
+                          UserRepository userRepository, EmailService emailService) {
         this.orderRepository = orderRepository;
         this.paymentGateway = paymentGateway;
+        this.userRepository = userRepository;
+        this.emailService = emailService;
     }
 
     public void refundOne(Order order) {
@@ -31,6 +38,17 @@ public class RefundService {
             order.setStatus("REFUND_FAILED");
         }
         orderRepository.save(order);
+        notifyBuyer(order);
+    }
+
+    private void notifyBuyer(Order order) {
+        userRepository.findById(order.getBuyerUserId()).ifPresent(buyer -> {
+            if ("REFUNDED".equals(order.getStatus())) {
+                emailService.sendRefundCompleted(buyer.getEmail(), order.getTotalAmount());
+            } else {
+                emailService.sendRefundFailed(buyer.getEmail());
+            }
+        });
     }
 
     /** Pedidos pagos antes desta correção podem não ter o paymentReference resolvido ainda — resolve agora. */

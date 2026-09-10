@@ -2,6 +2,9 @@ package br.com.silva.henrique.workerbookings.service;
 
 import br.com.silva.henrique.workerbookings.domain.Order;
 import br.com.silva.henrique.workerbookings.domain.OrderRepository;
+import br.com.silva.henrique.workerbookings.domain.User;
+import br.com.silva.henrique.workerbookings.domain.UserRepository;
+import br.com.silva.henrique.workerbookings.email.EmailService;
 import br.com.silva.henrique.workerbookings.payment.PaymentGateway;
 import br.com.silva.henrique.workerbookings.payment.PaymentResult;
 import org.junit.jupiter.api.Test;
@@ -9,8 +12,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,6 +34,12 @@ class RefundServiceTest {
     @Mock
     private PaymentGateway paymentGateway;
 
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private EmailService emailService;
+
     @InjectMocks
     private RefundService refundService;
 
@@ -40,17 +51,26 @@ class RefundServiceTest {
         return order;
     }
 
+    private User buyerOf(Order order) {
+        User buyer = new User();
+        ReflectionTestUtils.setField(buyer, "id", order.getBuyerUserId());
+        ReflectionTestUtils.setField(buyer, "email", "comprador@teste.com");
+        return buyer;
+    }
+
     @Test
     void refundOne_usaPaymentReferenceJaResolvido_semChamarResolvePaymentId() {
         Order order = paidOrder("pay_abc123");
         when(paymentGateway.refund(order.getId(), "pay_abc123", order.getTotalAmount()))
                 .thenReturn(new PaymentResult(true, "pay_abc123", "ok"));
+        when(userRepository.findById(order.getBuyerUserId())).thenReturn(Optional.of(buyerOf(order)));
 
         refundService.refundOne(order);
 
         assertThat(order.getStatus()).isEqualTo("REFUNDED");
         verify(paymentGateway, never()).resolvePaymentId(anyString());
         verify(orderRepository).save(order);
+        verify(emailService).sendRefundCompleted("comprador@teste.com", order.getTotalAmount());
     }
 
     @Test
@@ -73,11 +93,13 @@ class RefundServiceTest {
         Order order = paidOrder("pay_abc123");
         when(paymentGateway.refund(any(), anyString(), any()))
                 .thenReturn(new PaymentResult(false, "pay_abc123", "erro qualquer"));
+        when(userRepository.findById(order.getBuyerUserId())).thenReturn(Optional.of(buyerOf(order)));
 
         refundService.refundOne(order);
 
         assertThat(order.getStatus()).isEqualTo("REFUND_FAILED");
         verify(orderRepository).save(order);
+        verify(emailService).sendRefundFailed("comprador@teste.com");
     }
 
     @Test

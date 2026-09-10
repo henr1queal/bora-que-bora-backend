@@ -101,6 +101,11 @@ services:
       - POSTGRES_PASSWORD=password123
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
       - FRONTEND_ORIGIN=${FRONTEND_ORIGIN:-http://localhost:3000}
+      - MAIL_FROM=${MAIL_FROM:-no-reply@boraquebora.com.br}
+      - BREVO_SMTP_HOST=${BREVO_SMTP_HOST:-smtp-relay.brevo.com}
+      - BREVO_SMTP_PORT=${BREVO_SMTP_PORT:-587}
+      - BREVO_SMTP_USERNAME=${BREVO_SMTP_USERNAME:-}
+      - BREVO_SMTP_PASSWORD=${BREVO_SMTP_PASSWORD:-}
       - PAYMENT_GATEWAY=${PAYMENT_GATEWAY:-mock}
       - ASAAS_BASE_URL=${ASAAS_BASE_URL:-https://api-sandbox.asaas.com}
       - ASAAS_API_KEY=${ASAAS_API_KEY:-}

@@ -3,6 +3,9 @@ package br.com.silva.henrique.workerbookings.service;
 import br.com.silva.henrique.workerbookings.domain.BatchStockRepository;
 import br.com.silva.henrique.workerbookings.domain.Order;
 import br.com.silva.henrique.workerbookings.domain.OrderRepository;
+import br.com.silva.henrique.workerbookings.domain.User;
+import br.com.silva.henrique.workerbookings.domain.UserRepository;
+import br.com.silva.henrique.workerbookings.email.EmailService;
 import br.com.silva.henrique.workerbookings.payment.PaymentGateway;
 import br.com.silva.henrique.workerbookings.records.AsaasWebhookEventDTO;
 import org.junit.jupiter.api.Test;
@@ -10,6 +13,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.util.Optional;
@@ -36,6 +40,12 @@ class AsaasWebhookServiceTest {
     @Mock
     private PaymentGateway paymentGateway;
 
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private EmailService emailService;
+
     @InjectMocks
     private AsaasWebhookService webhookService;
 
@@ -45,6 +55,13 @@ class AsaasWebhookServiceTest {
                 "checkout-123", "https://sandbox.asaas.com/checkout/123");
     }
 
+    private User buyerOf(Order order) {
+        User buyer = new User();
+        ReflectionTestUtils.setField(buyer, "id", order.getBuyerUserId());
+        ReflectionTestUtils.setField(buyer, "email", "comprador@teste.com");
+        return buyer;
+    }
+
     @Test
     void checkoutPaid_decrementaEstoqueEResolvePaymentReference() {
         UUID batchId = UUID.randomUUID();
@@ -52,6 +69,7 @@ class AsaasWebhookServiceTest {
         when(orderRepository.markPaidIfPending("checkout-123")).thenReturn(1);
         when(orderRepository.findByAsaasCheckoutId("checkout-123")).thenReturn(Optional.of(order));
         when(paymentGateway.resolvePaymentId("checkout-123")).thenReturn("pay_xyz");
+        when(userRepository.findById(order.getBuyerUserId())).thenReturn(Optional.of(buyerOf(order)));
 
         webhookService.process(new AsaasWebhookEventDTO("evt_1", "CHECKOUT_PAID",
                 new AsaasWebhookEventDTO.Checkout("checkout-123", "PAID")));
@@ -59,6 +77,7 @@ class AsaasWebhookServiceTest {
         verify(batchStockRepository).decrementAvailable(eq(batchId), anyInt());
         verify(orderRepository).save(order);
         assertThat(order.getPaymentReference()).isEqualTo("pay_xyz");
+        verify(emailService).sendPurchaseConfirmed("comprador@teste.com", 2, order.getTotalAmount());
     }
 
     @Test

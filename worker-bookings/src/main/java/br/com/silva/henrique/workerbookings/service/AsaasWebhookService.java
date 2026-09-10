@@ -3,6 +3,8 @@ package br.com.silva.henrique.workerbookings.service;
 import br.com.silva.henrique.workerbookings.domain.BatchStockRepository;
 import br.com.silva.henrique.workerbookings.domain.Order;
 import br.com.silva.henrique.workerbookings.domain.OrderRepository;
+import br.com.silva.henrique.workerbookings.domain.UserRepository;
+import br.com.silva.henrique.workerbookings.email.EmailService;
 import br.com.silva.henrique.workerbookings.payment.PaymentGateway;
 import br.com.silva.henrique.workerbookings.records.AsaasWebhookEventDTO;
 import org.slf4j.Logger;
@@ -18,12 +20,17 @@ public class AsaasWebhookService {
     private final OrderRepository orderRepository;
     private final BatchStockRepository batchStockRepository;
     private final PaymentGateway paymentGateway;
+    private final UserRepository userRepository;
+    private final EmailService emailService;
 
     public AsaasWebhookService(OrderRepository orderRepository, BatchStockRepository batchStockRepository,
-                                PaymentGateway paymentGateway) {
+                                PaymentGateway paymentGateway, UserRepository userRepository,
+                                EmailService emailService) {
         this.orderRepository = orderRepository;
         this.batchStockRepository = batchStockRepository;
         this.paymentGateway = paymentGateway;
+        this.userRepository = userRepository;
+        this.emailService = emailService;
     }
 
     @Transactional
@@ -56,6 +63,9 @@ public class AsaasWebhookService {
             log.warn("Não foi possível resolver o payment id da Asaas pro checkout {} agora — vai ser " +
                     "resolvido na hora do estorno, se precisar.", checkoutId, e);
         }
+
+        userRepository.findById(order.getBuyerUserId())
+                .ifPresent(buyer -> emailService.sendPurchaseConfirmed(buyer.getEmail(), order.getQuantity(), order.getTotalAmount()));
 
         log.info("Pedido {} confirmado como PAID (checkout {}, evento {}).", order.getId(), checkoutId, eventId);
     }
