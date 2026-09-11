@@ -38,6 +38,6 @@ public class OrderPaidConsumer {
         }
 
         ticketService.generateForOrder(orderId, order.getEventId(), order.getTicketTypeId(), order.getBatchId(),
-                order.getBuyerUserId(), order.getQuantity());
+                order.getBuyerUserId(), order.getQuantity(), order.getBuyerCpfCnpj());
     }
 }

@@ -51,6 +51,8 @@ public class Ticket {
     @Column(nullable = false)
     private String code;
 
+    private String buyerCpfCnpj;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private TicketStatus status = TicketStatus.VALID;
@@ -66,7 +68,7 @@ public class Ticket {
     private Instant updatedAt;
 
     public Ticket(UUID orderId, UUID eventId, UUID ticketTypeId, UUID batchId, UUID buyerUserId,
-                  int sequenceInOrder, String code) {
+                  int sequenceInOrder, String code, String buyerCpfCnpj) {
         this.orderId = orderId;
         this.eventId = eventId;
         this.ticketTypeId = ticketTypeId;
@@ -74,6 +76,7 @@ public class Ticket {
         this.buyerUserId = buyerUserId;
         this.sequenceInOrder = sequenceInOrder;
         this.code = code;
+        this.buyerCpfCnpj = buyerCpfCnpj;
     }
 
     public void cancel() {

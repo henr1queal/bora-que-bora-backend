@@ -107,6 +107,7 @@ CREATE TABLE tickets (
     buyer_user_id UUID NOT NULL REFERENCES users(id),
     sequence_in_order INT NOT NULL,
     code VARCHAR(32) NOT NULL,
+    buyer_cpf_cnpj VARCHAR(20),
     status VARCHAR(20) NOT NULL DEFAULT 'VALID',
     used_at TIMESTAMPTZ,
     used_by_user_id UUID REFERENCES users(id),

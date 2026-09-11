@@ -63,6 +63,9 @@ public class Order {
     @Column(name = "payment_url")
     private String paymentUrl;
 
+    @Column(name = "buyer_cpf_cnpj")
+    private String buyerCpfCnpj;
+
     @Column(name = "created_at")
     private Instant createdAt;
 }
