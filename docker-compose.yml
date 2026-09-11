@@ -73,6 +73,11 @@ services:
       - JWT_SECRET=${JWT_SECRET:-dev-only-secret-please-override-min-32-bytes!!}
       - FRONTEND_ORIGIN=${FRONTEND_ORIGIN:-http://localhost:3000}
       - COOKIE_SECURE=${COOKIE_SECURE:-false}
+      - MAIL_FROM=${MAIL_FROM:-no-reply@boraquebora.com.br}
+      - BREVO_SMTP_HOST=${BREVO_SMTP_HOST:-smtp-relay.brevo.com}
+      - BREVO_SMTP_PORT=${BREVO_SMTP_PORT:-587}
+      - BREVO_SMTP_USERNAME=${BREVO_SMTP_USERNAME:-}
+      - BREVO_SMTP_PASSWORD=${BREVO_SMTP_PASSWORD:-}
       - OCI_S3_ENDPOINT=${OCI_S3_ENDPOINT:-}
       - OCI_S3_REGION=${OCI_S3_REGION:-us-east-1}
       - OCI_S3_BUCKET=${OCI_S3_BUCKET:-}
