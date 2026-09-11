@@ -20,7 +20,7 @@ public record AsaasCheckoutRequest(
     }
 
     public record CustomerData(String name, String cpfCnpj, String email, String phone, String address,
-                                Integer addressNumber, String postalCode, String province) {
+                                Integer addressNumber, String postalCode, String province, Integer city) {
     }
 
     public record Split(String walletId, BigDecimal fixedValue) {

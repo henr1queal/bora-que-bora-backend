@@ -3,6 +3,7 @@ package br.com.silva.henrique.workerbookings.payment;
 import br.com.silva.henrique.workerbookings.payment.asaas.AsaasCheckoutRequest;
 import br.com.silva.henrique.workerbookings.payment.asaas.AsaasCheckoutResponse;
 import br.com.silva.henrique.workerbookings.payment.asaas.AsaasPaymentListResponse;
+import br.com.silva.henrique.workerbookings.payment.asaas.ViaCepClient;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -21,6 +22,7 @@ import static org.springframework.http.HttpStatus.BAD_GATEWAY;
 public class AsaasPaymentGateway implements PaymentGateway {
 
     private final RestClient restClient;
+    private final ViaCepClient viaCepClient;
     private final int minutesToExpire;
     private final String successUrl;
     private final String cancelUrl;
@@ -31,11 +33,13 @@ public class AsaasPaymentGateway implements PaymentGateway {
                                 @Value("${asaas.checkout.minutes-to-expire}") int minutesToExpire,
                                 @Value("${asaas.checkout.success-url}") String successUrl,
                                 @Value("${asaas.checkout.cancel-url}") String cancelUrl,
-                                @Value("${asaas.checkout.expired-url}") String expiredUrl) {
+                                @Value("${asaas.checkout.expired-url}") String expiredUrl,
+                                ViaCepClient viaCepClient) {
         this.restClient = RestClient.builder()
                 .baseUrl(baseUrl)
                 .defaultHeader("access_token", apiKey)
                 .build();
+        this.viaCepClient = viaCepClient;
         this.minutesToExpire = minutesToExpire;
         this.successUrl = successUrl;
         this.cancelUrl = cancelUrl;
@@ -53,7 +57,8 @@ public class AsaasPaymentGateway implements PaymentGateway {
                 new AsaasCheckoutRequest.Callback(successUrl, cancelUrl, expiredUrl),
                 List.of(new AsaasCheckoutRequest.Item("Ingresso", "Compra de ingresso", 1, totalAmount)),
                 new AsaasCheckoutRequest.CustomerData(buyer.name(), buyer.cpfCnpj(), buyer.email(), buyer.phone(),
-                        buyer.address(), Integer.valueOf(buyer.addressNumber()), buyer.postalCode(), buyer.province()),
+                        buyer.address(), Integer.valueOf(buyer.addressNumber()), buyer.postalCode(), buyer.province(),
+                        viaCepClient.resolveIbgeCity(buyer.postalCode())),
                 List.of(new AsaasCheckoutRequest.Split(producerWalletId, producerAmount)));
 
         try {
