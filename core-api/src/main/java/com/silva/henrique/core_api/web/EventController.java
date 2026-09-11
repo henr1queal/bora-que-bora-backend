@@ -8,6 +8,7 @@ import com.silva.henrique.core_api.service.TicketService;
 import com.silva.henrique.core_api.web.dto.DoorControlTicketOutput;
 import com.silva.henrique.core_api.web.dto.EventInput;
 import com.silva.henrique.core_api.web.dto.EventOutput;
+import com.silva.henrique.core_api.web.dto.MyDoorControlEventOutput;
 import com.silva.henrique.core_api.web.dto.OrderOutput;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
@@ -89,5 +90,11 @@ public class EventController {
     public ResponseEntity<List<DoorControlTicketOutput>> doorControl(@PathVariable UUID id,
                                                                         @RequestParam(required = false) String q) {
         return ResponseEntity.ok(ticketService.listForDoorControl(id, CurrentUser.id(), q));
+    }
+
+    /** Eventos em que o usuário logado pode fazer controle de portaria — dono ou equipe atribuída. */
+    @GetMapping("/me/door-control-events")
+    public ResponseEntity<List<MyDoorControlEventOutput>> myDoorControlEvents() {
+        return ResponseEntity.ok(ticketService.listMyDoorControlEvents(CurrentUser.id()));
     }
 }
