@@ -49,6 +49,9 @@ services:
       context: ./tickets-api
       dockerfile: Dockerfile
     environment:
+      # musl (Alpine) tem um bug conhecido na resolução dupla IPv4/IPv6 contra o DNS interno do
+      # Docker — força a JVM a só resolver IPv4, evitando o UnknownHostException intermitente.
+      - JDK_JAVA_OPTIONS=-Djava.net.preferIPv4Stack=true
       - SPRING_PROFILES_ACTIVE=dev
       - REDIS_HOST=redis
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
