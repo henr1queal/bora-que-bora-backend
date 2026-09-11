@@ -13,6 +13,8 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID> {
 
     List<Ticket> findByOrderIdOrderBySequenceInOrder(UUID orderId);
 
+    List<Ticket> findByEventIdOrderByCreatedAtAsc(UUID eventId);
+
     Optional<Ticket> findByCode(String code);
 
     boolean existsByOrderId(UUID orderId);

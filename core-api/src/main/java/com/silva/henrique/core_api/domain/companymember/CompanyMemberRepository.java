@@ -8,11 +8,11 @@ import java.util.UUID;
 
 public interface CompanyMemberRepository extends JpaRepository<CompanyMember, UUID> {
 
-    List<CompanyMember> findByCompanyIdOrderByCreatedAtAsc(UUID companyId);
-
     Optional<CompanyMember> findByCompanyIdAndEmail(UUID companyId, String email);
 
     List<CompanyMember> findByEmailAndStatus(String email, CompanyMemberStatus status);
 
-    boolean existsByCompanyIdAndUserIdAndStatus(UUID companyId, UUID userId, CompanyMemberStatus status);
+    Optional<CompanyMember> findByCompanyIdAndUserIdAndStatus(UUID companyId, UUID userId, CompanyMemberStatus status);
+
+    List<CompanyMember> findByUserIdAndStatus(UUID userId, CompanyMemberStatus status);
 }

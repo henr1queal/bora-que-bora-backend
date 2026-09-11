@@ -2,15 +2,18 @@ package com.silva.henrique.core_api.service;
 
 import com.silva.henrique.core_api.domain.company.Company;
 import com.silva.henrique.core_api.domain.company.CompanyRepository;
+import com.silva.henrique.core_api.domain.companymember.CompanyMember;
 import com.silva.henrique.core_api.domain.companymember.CompanyMemberRepository;
 import com.silva.henrique.core_api.domain.companymember.CompanyMemberStatus;
 import com.silva.henrique.core_api.domain.event.BrazilianState;
 import com.silva.henrique.core_api.domain.event.Event;
 import com.silva.henrique.core_api.domain.event.EventRepository;
+import com.silva.henrique.core_api.domain.eventstaff.EventStaffRepository;
 import com.silva.henrique.core_api.domain.ticket.Ticket;
 import com.silva.henrique.core_api.domain.ticket.TicketRepository;
 import com.silva.henrique.core_api.domain.ticket.TicketStatus;
 import com.silva.henrique.core_api.domain.tickettype.TicketTypeRepository;
+import com.silva.henrique.core_api.domain.user.User;
 import com.silva.henrique.core_api.domain.user.UserRepository;
 import com.silva.henrique.core_api.ticket.TicketPdfService;
 import com.silva.henrique.core_api.web.dto.TicketOutput;
@@ -31,8 +34,6 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -54,6 +55,8 @@ class TicketServiceTest {
     @Mock
     private CompanyMemberRepository companyMemberRepository;
     @Mock
+    private EventStaffRepository eventStaffRepository;
+    @Mock
     private TicketPdfService ticketPdfService;
 
     private TicketService ticketService;
@@ -61,7 +64,8 @@ class TicketServiceTest {
     @BeforeEach
     void setUp() {
         ticketService = new TicketService(ticketRepository, eventRepository, ticketTypeRepository, userRepository,
-                companyRepository, companyMemberRepository, ticketPdfService, "http://localhost:3000");
+                companyRepository, companyMemberRepository, eventStaffRepository, ticketPdfService,
+                "http://localhost:3000");
     }
 
     private Event eventOf(UUID companyId) {
@@ -71,13 +75,20 @@ class TicketServiceTest {
         return event;
     }
 
+    private CompanyMember activeMemberOf(UUID companyId) {
+        CompanyMember member = new CompanyMember(companyId, "staff@teste.com");
+        ReflectionTestUtils.setField(member, "id", UUID.randomUUID());
+        member.activate(UUID.randomUUID());
+        return member;
+    }
+
     @Test
     void generateForOrder_pedidoNovo_criaUmTicketPorUnidade() {
         UUID orderId = UUID.randomUUID();
         when(ticketRepository.existsByOrderId(orderId)).thenReturn(false);
 
         ticketService.generateForOrder(orderId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-                UUID.randomUUID(), 3);
+                UUID.randomUUID(), 3, "11144477735");
 
         verify(ticketRepository, times(3)).save(any(Ticket.class));
     }
@@ -88,7 +99,7 @@ class TicketServiceTest {
         when(ticketRepository.existsByOrderId(orderId)).thenReturn(true);
 
         ticketService.generateForOrder(orderId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-                UUID.randomUUID(), 3);
+                UUID.randomUUID(), 3, "11144477735");
 
         verify(ticketRepository, never()).save(any());
     }
@@ -99,7 +110,7 @@ class TicketServiceTest {
         UUID companyId = UUID.randomUUID();
         Event event = eventOf(companyId);
         Ticket ticket = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
-                UUID.randomUUID(), 1, "abc123");
+                UUID.randomUUID(), 1, "abc123", "11144477735");
 
         when(ticketRepository.findByCode("abc123")).thenReturn(Optional.of(ticket));
         when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
@@ -112,19 +123,21 @@ class TicketServiceTest {
     }
 
     @Test
-    void checkin_staffAtivoDaEmpresa_validaComSucesso() {
+    void checkin_staffAtribuidoAEsteEvento_validaComSucesso() {
         UUID staffUserId = UUID.randomUUID();
         UUID companyId = UUID.randomUUID();
         Event event = eventOf(companyId);
         Ticket ticket = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
-                UUID.randomUUID(), 1, "abc123");
+                UUID.randomUUID(), 1, "abc123", "11144477735");
+        CompanyMember member = activeMemberOf(companyId);
 
         when(ticketRepository.findByCode("abc123")).thenReturn(Optional.of(ticket));
         when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
         when(companyRepository.findById(companyId))
                 .thenReturn(Optional.of(new Company(UUID.randomUUID(), "X", null, "a@a.com", "1")));
-        when(companyMemberRepository.existsByCompanyIdAndUserIdAndStatus(companyId, staffUserId, CompanyMemberStatus.ACTIVE))
-                .thenReturn(true);
+        when(companyMemberRepository.findByCompanyIdAndUserIdAndStatus(companyId, staffUserId, CompanyMemberStatus.ACTIVE))
+                .thenReturn(Optional.of(member));
+        when(eventStaffRepository.existsByEventIdAndCompanyMemberId(event.getId(), member.getId())).thenReturn(true);
         when(ticketRepository.markUsedIfValid("abc123", staffUserId)).thenReturn(1);
 
         ticketService.checkin("abc123", staffUserId);
@@ -133,19 +146,41 @@ class TicketServiceTest {
     }
 
     @Test
-    void checkin_usuarioNaoAutorizado_negaAcessoSemMarcarUsado() {
-        UUID intrusoId = UUID.randomUUID();
+    void checkin_staffAtivoDaEmpresaMasNaoAtribuidoAEsteEvento_negaAcesso() {
+        // prova a correção da vulnerabilidade: staff ACTIVE da empresa, mas sem EventStaff pra ESTE evento
+        UUID staffUserId = UUID.randomUUID();
         UUID companyId = UUID.randomUUID();
         Event event = eventOf(companyId);
         Ticket ticket = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
-                UUID.randomUUID(), 1, "abc123");
+                UUID.randomUUID(), 1, "abc123", "11144477735");
+        CompanyMember member = activeMemberOf(companyId);
 
         when(ticketRepository.findByCode("abc123")).thenReturn(Optional.of(ticket));
         when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
         when(companyRepository.findById(companyId))
                 .thenReturn(Optional.of(new Company(UUID.randomUUID(), "X", null, "a@a.com", "1")));
-        when(companyMemberRepository.existsByCompanyIdAndUserIdAndStatus(eq(companyId), eq(intrusoId), any()))
-                .thenReturn(false);
+        when(companyMemberRepository.findByCompanyIdAndUserIdAndStatus(companyId, staffUserId, CompanyMemberStatus.ACTIVE))
+                .thenReturn(Optional.of(member));
+        when(eventStaffRepository.existsByEventIdAndCompanyMemberId(event.getId(), member.getId())).thenReturn(false);
+
+        assertThatThrownBy(() -> ticketService.checkin("abc123", staffUserId))
+                .isInstanceOf(AccessDeniedException.class);
+
+        verify(ticketRepository, never()).markUsedIfValid(any(), any());
+    }
+
+    @Test
+    void checkin_usuarioNaoAutorizado_negaAcessoSemMarcarUsado() {
+        UUID intrusoId = UUID.randomUUID();
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId);
+        Ticket ticket = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), 1, "abc123", "11144477735");
+
+        when(ticketRepository.findByCode("abc123")).thenReturn(Optional.of(ticket));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        when(companyRepository.findById(companyId))
+                .thenReturn(Optional.of(new Company(UUID.randomUUID(), "X", null, "a@a.com", "1")));
 
         assertThatThrownBy(() -> ticketService.checkin("abc123", intrusoId))
                 .isInstanceOf(AccessDeniedException.class);
@@ -159,7 +194,7 @@ class TicketServiceTest {
         UUID companyId = UUID.randomUUID();
         Event event = eventOf(companyId);
         Ticket ticket = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
-                UUID.randomUUID(), 1, "abc123");
+                UUID.randomUUID(), 1, "abc123", "11144477735");
         ticket.setStatus(TicketStatus.USED);
 
         when(ticketRepository.findByCode("abc123")).thenReturn(Optional.of(ticket));
@@ -178,7 +213,7 @@ class TicketServiceTest {
         UUID companyId = UUID.randomUUID();
         Event event = eventOf(companyId);
         Ticket ticket = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
-                UUID.randomUUID(), 1, "abc123");
+                UUID.randomUUID(), 1, "abc123", "11144477735");
         ticket.setStatus(TicketStatus.CANCELLED);
 
         when(ticketRepository.findByCode("abc123")).thenReturn(Optional.of(ticket));
@@ -196,7 +231,8 @@ class TicketServiceTest {
         UUID orderId = UUID.randomUUID();
         UUID buyerUserId = UUID.randomUUID();
         UUID outroUserId = UUID.randomUUID();
-        Ticket ticket = new Ticket(orderId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), buyerUserId, 1, "abc");
+        Ticket ticket = new Ticket(orderId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), buyerUserId, 1,
+                "abc", "11144477735");
         when(ticketRepository.findByOrderIdOrderBySequenceInOrder(orderId)).thenReturn(List.of(ticket));
 
         assertThatThrownBy(() -> ticketService.listForOrder(orderId, outroUserId))
@@ -207,13 +243,48 @@ class TicketServiceTest {
     void listForOrder_comprador_retornaOsTickets() {
         UUID orderId = UUID.randomUUID();
         UUID buyerUserId = UUID.randomUUID();
-        Ticket ticket = new Ticket(orderId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), buyerUserId, 1, "abc");
+        Ticket ticket = new Ticket(orderId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), buyerUserId, 1,
+                "abc", "11144477735");
         when(ticketRepository.findByOrderIdOrderBySequenceInOrder(orderId)).thenReturn(List.of(ticket));
 
         List<TicketOutput> result = ticketService.listForOrder(orderId, buyerUserId);
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0).code()).isEqualTo("abc");
+    }
+
+    @Test
+    void listForDoorControl_filtraPorNomeOuCpf() {
+        UUID ownerId = UUID.randomUUID();
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId);
+
+        UUID buyer1Id = UUID.randomUUID();
+        UUID buyer2Id = UUID.randomUUID();
+        Ticket ticket1 = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(), buyer1Id,
+                1, "code1", "11144477735");
+        Ticket ticket2 = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(), buyer2Id,
+                1, "code2", "22233344455");
+
+        User buyer1 = new User("Ana Silva", "ana@teste.com", "hash");
+        User buyer2 = new User("Bruno Costa", "bruno@teste.com", "hash");
+
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(new Company(ownerId, "X", null, "a@a.com", "1")));
+        when(ticketRepository.findByEventIdOrderByCreatedAtAsc(event.getId())).thenReturn(List.of(ticket1, ticket2));
+        when(userRepository.findById(buyer1Id)).thenReturn(Optional.of(buyer1));
+        when(userRepository.findById(buyer2Id)).thenReturn(Optional.of(buyer2));
+
+        var byName = ticketService.listForDoorControl(event.getId(), ownerId, "ana");
+        assertThat(byName).hasSize(1);
+        assertThat(byName.get(0).buyerName()).isEqualTo("Ana Silva");
+
+        var byCpf = ticketService.listForDoorControl(event.getId(), ownerId, "222.333.444-55");
+        assertThat(byCpf).hasSize(1);
+        assertThat(byCpf.get(0).buyerName()).isEqualTo("Bruno Costa");
+
+        var all = ticketService.listForDoorControl(event.getId(), ownerId, null);
+        assertThat(all).hasSize(2);
     }
 
     @Test

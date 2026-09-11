@@ -120,3 +120,15 @@ CREATE TABLE tickets (
 CREATE INDEX ix_tickets_order_id ON tickets(order_id);
 CREATE INDEX ix_tickets_event_id ON tickets(event_id);
 CREATE INDEX ix_tickets_buyer_user_id ON tickets(buyer_user_id);
+
+-- associa um CompanyMember a um evento específico — sem isso, qualquer membro ACTIVE da empresa
+-- poderia validar ingresso de qualquer evento dela (o que já foi sinalizado como vulnerabilidade).
+CREATE TABLE event_staff (
+    id UUID PRIMARY KEY,
+    event_id UUID NOT NULL REFERENCES events(id),
+    company_member_id UUID NOT NULL REFERENCES company_members(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ux_event_staff_event_member UNIQUE (event_id, company_member_id)
+);
+CREATE INDEX ix_event_staff_event_id ON event_staff(event_id);
+CREATE INDEX ix_event_staff_company_member_id ON event_staff(company_member_id);

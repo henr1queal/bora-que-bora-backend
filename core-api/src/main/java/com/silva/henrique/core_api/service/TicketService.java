@@ -1,10 +1,14 @@
 package com.silva.henrique.core_api.service;
 
+import com.silva.henrique.core_api.domain.company.Company;
+import com.silva.henrique.core_api.domain.company.CompanyRepository;
+import com.silva.henrique.core_api.domain.companymember.CompanyMember;
 import com.silva.henrique.core_api.domain.companymember.CompanyMemberRepository;
 import com.silva.henrique.core_api.domain.companymember.CompanyMemberStatus;
-import com.silva.henrique.core_api.domain.company.CompanyRepository;
 import com.silva.henrique.core_api.domain.event.Event;
 import com.silva.henrique.core_api.domain.event.EventRepository;
+import com.silva.henrique.core_api.domain.eventstaff.EventStaff;
+import com.silva.henrique.core_api.domain.eventstaff.EventStaffRepository;
 import com.silva.henrique.core_api.domain.ticket.Ticket;
 import com.silva.henrique.core_api.domain.ticket.TicketRepository;
 import com.silva.henrique.core_api.domain.ticket.TicketStatus;
@@ -14,6 +18,8 @@ import com.silva.henrique.core_api.domain.user.User;
 import com.silva.henrique.core_api.domain.user.UserRepository;
 import com.silva.henrique.core_api.ticket.TicketPdfData;
 import com.silva.henrique.core_api.ticket.TicketPdfService;
+import com.silva.henrique.core_api.web.dto.DoorControlTicketOutput;
+import com.silva.henrique.core_api.web.dto.MyDoorControlEventOutput;
 import com.silva.henrique.core_api.web.dto.TicketOutput;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
@@ -24,8 +30,11 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.springframework.http.HttpStatus.CONFLICT;
@@ -45,19 +54,22 @@ public class TicketService {
     private final UserRepository userRepository;
     private final CompanyRepository companyRepository;
     private final CompanyMemberRepository companyMemberRepository;
+    private final EventStaffRepository eventStaffRepository;
     private final TicketPdfService ticketPdfService;
     private final String frontendOrigin;
 
     public TicketService(TicketRepository ticketRepository, EventRepository eventRepository,
                           TicketTypeRepository ticketTypeRepository, UserRepository userRepository,
                           CompanyRepository companyRepository, CompanyMemberRepository companyMemberRepository,
-                          TicketPdfService ticketPdfService, @Value("${app.frontend-origin}") String frontendOrigin) {
+                          EventStaffRepository eventStaffRepository, TicketPdfService ticketPdfService,
+                          @Value("${app.frontend-origin}") String frontendOrigin) {
         this.ticketRepository = ticketRepository;
         this.eventRepository = eventRepository;
         this.ticketTypeRepository = ticketTypeRepository;
         this.userRepository = userRepository;
         this.companyRepository = companyRepository;
         this.companyMemberRepository = companyMemberRepository;
+        this.eventStaffRepository = eventStaffRepository;
         this.ticketPdfService = ticketPdfService;
         this.frontendOrigin = frontendOrigin;
     }
@@ -65,17 +77,23 @@ public class TicketService {
     /** Idempotente — reentrega do evento Kafka order-paid não duplica os ingressos. */
     @Transactional
     public void generateForOrder(UUID orderId, UUID eventId, UUID ticketTypeId, UUID batchId, UUID buyerUserId,
-                                  int quantity) {
+                                  int quantity, String buyerCpfCnpj) {
         if (ticketRepository.existsByOrderId(orderId)) {
             return;
         }
         for (int sequence = 1; sequence <= quantity; sequence++) {
-            Ticket ticket = new Ticket(orderId, eventId, ticketTypeId, batchId, buyerUserId, sequence, generateCode());
+            Ticket ticket = new Ticket(orderId, eventId, ticketTypeId, batchId, buyerUserId, sequence,
+                    generateCode(), buyerCpfCnpj);
             ticketRepository.save(ticket);
         }
     }
 
-    /** Dono ou equipe autorizada da empresa do evento. Update atômico — concorrência na portaria não valida 2x. */
+    /**
+     * Dono do evento OU CompanyMember ACTIVE com atribuição (EventStaff) especificamente pra este
+     * evento — escopado por evento de propósito: um "revisor" designado pro show A não pode validar
+     * ingresso do show B da mesma empresa, nem de outra empresa em que também seja equipe.
+     * Update atômico — concorrência na portaria não valida 2x.
+     */
     @Transactional
     public void checkin(String code, UUID currentUserId) {
         Ticket ticket = ticketRepository.findByCode(code)
@@ -83,7 +101,7 @@ public class TicketService {
 
         Event event = eventRepository.findById(ticket.getEventId())
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Evento não encontrado."));
-        requireOwnerOrStaff(event.getCompanyId(), currentUserId);
+        requireOwnerOrStaff(event, currentUserId);
 
         if (ticketRepository.markUsedIfValid(code, currentUserId) == 0) {
             Ticket current = ticketRepository.findByCode(code).orElseThrow();
@@ -144,10 +162,72 @@ public class TicketService {
         return ticketPdfService.generate(data);
     }
 
-    private void requireOwnerOrStaff(UUID companyId, UUID currentUserId) {
-        boolean isOwner = companyRepository.findById(companyId).map(c -> c.isOwnedBy(currentUserId)).orElse(false);
-        boolean isStaff = companyMemberRepository.existsByCompanyIdAndUserIdAndStatus(
-                companyId, currentUserId, CompanyMemberStatus.ACTIVE);
+    /** Lista os ingressos do evento com nome/CPF do comprador, pra conferência na portaria. */
+    public List<DoorControlTicketOutput> listForDoorControl(UUID eventId, UUID currentUserId, String query) {
+        Event event = eventRepository.findById(eventId)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Evento não encontrado."));
+        requireOwnerOrStaff(event, currentUserId);
+
+        List<Ticket> tickets = ticketRepository.findByEventIdOrderByCreatedAtAsc(eventId);
+        Map<UUID, User> buyersById = new HashMap<>();
+        for (Ticket ticket : tickets) {
+            buyersById.computeIfAbsent(ticket.getBuyerUserId(), id -> userRepository.findById(id).orElse(null));
+        }
+
+        List<DoorControlTicketOutput> result = tickets.stream()
+                .map(ticket -> {
+                    User buyer = buyersById.get(ticket.getBuyerUserId());
+                    String name = buyer == null ? "—" : buyer.getName();
+                    return new DoorControlTicketOutput(ticket.getId(), name, ticket.getBuyerCpfCnpj(),
+                            ticket.getSequenceInOrder(), ticket.getStatus(), ticket.getUsedAt());
+                })
+                .toList();
+
+        if (query == null || query.isBlank()) {
+            return result;
+        }
+
+        String normalizedQuery = query.trim().toLowerCase();
+        String digitsOnlyQuery = query.replaceAll("\\D", "");
+        return result.stream()
+                .filter(t -> t.buyerName().toLowerCase().contains(normalizedQuery)
+                        || (!digitsOnlyQuery.isBlank() && t.buyerCpfCnpj() != null
+                                && t.buyerCpfCnpj().replaceAll("\\D", "").contains(digitsOnlyQuery)))
+                .toList();
+    }
+
+    /** Eventos em que o usuário logado pode fazer controle de portaria — dono ou equipe atribuída. */
+    public List<MyDoorControlEventOutput> listMyDoorControlEvents(UUID currentUserId) {
+        List<Event> events = new ArrayList<>();
+
+        companyRepository.findByOwnerUserId(currentUserId)
+                .ifPresent(company -> events.addAll(eventRepository.findByCompanyId(company.getId())));
+
+        List<UUID> memberIds = companyMemberRepository.findByUserIdAndStatus(currentUserId, CompanyMemberStatus.ACTIVE)
+                .stream().map(CompanyMember::getId).toList();
+        for (UUID memberId : memberIds) {
+            for (EventStaff assignment : eventStaffRepository.findByCompanyMemberId(memberId)) {
+                eventRepository.findById(assignment.getEventId())
+                        .filter(event -> events.stream().noneMatch(e -> e.getId().equals(event.getId())))
+                        .ifPresent(events::add);
+            }
+        }
+
+        return events.stream()
+                .map(event -> {
+                    String companyName = companyRepository.findById(event.getCompanyId())
+                            .map(Company::getName).orElse("Empresa");
+                    return new MyDoorControlEventOutput(event.getId(), event.getName(), companyName, event.getStartsAt());
+                })
+                .toList();
+    }
+
+    private void requireOwnerOrStaff(Event event, UUID currentUserId) {
+        boolean isOwner = companyRepository.findById(event.getCompanyId()).map(c -> c.isOwnedBy(currentUserId)).orElse(false);
+        boolean isStaff = companyMemberRepository
+                .findByCompanyIdAndUserIdAndStatus(event.getCompanyId(), currentUserId, CompanyMemberStatus.ACTIVE)
+                .map(member -> eventStaffRepository.existsByEventIdAndCompanyMemberId(event.getId(), member.getId()))
+                .orElse(false);
         if (!isOwner && !isStaff) {
             throw new AccessDeniedException("Você não tem autorização pra validar ingressos deste evento.");
         }

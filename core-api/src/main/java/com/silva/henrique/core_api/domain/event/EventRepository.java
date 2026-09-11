@@ -6,9 +6,12 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.UUID;
 
 public interface EventRepository extends JpaRepository<Event, UUID> {
+
+    List<Event> findByCompanyId(UUID companyId);
 
     /**
      * companyId/status/state/query são todos opcionais (null = sem filtro) — status é resolvido

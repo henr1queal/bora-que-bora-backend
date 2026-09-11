@@ -4,6 +4,8 @@ import com.silva.henrique.core_api.domain.event.BrazilianState;
 import com.silva.henrique.core_api.security.CurrentUser;
 import com.silva.henrique.core_api.service.EventService;
 import com.silva.henrique.core_api.service.OrderService;
+import com.silva.henrique.core_api.service.TicketService;
+import com.silva.henrique.core_api.web.dto.DoorControlTicketOutput;
 import com.silva.henrique.core_api.web.dto.EventInput;
 import com.silva.henrique.core_api.web.dto.EventOutput;
 import com.silva.henrique.core_api.web.dto.OrderOutput;
@@ -23,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -31,10 +34,12 @@ public class EventController {
 
     private final EventService eventService;
     private final OrderService orderService;
+    private final TicketService ticketService;
 
-    public EventController(EventService eventService, OrderService orderService) {
+    public EventController(EventService eventService, OrderService orderService, TicketService ticketService) {
         this.eventService = eventService;
         this.orderService = orderService;
+        this.ticketService = ticketService;
     }
 
     @PostMapping
@@ -78,5 +83,11 @@ public class EventController {
     @GetMapping("/{id}/orders")
     public ResponseEntity<Page<OrderOutput>> orders(@PathVariable UUID id, @PageableDefault(size = 20) Pageable pageable) {
         return ResponseEntity.ok(orderService.listByEvent(id, CurrentUser.companyId(), pageable));
+    }
+
+    @GetMapping("/{id}/door-control")
+    public ResponseEntity<List<DoorControlTicketOutput>> doorControl(@PathVariable UUID id,
+                                                                        @RequestParam(required = false) String q) {
+        return ResponseEntity.ok(ticketService.listForDoorControl(id, CurrentUser.id(), q));
     }
 }
