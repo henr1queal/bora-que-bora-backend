@@ -31,11 +31,14 @@ public class SecurityConfig {
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login", "/auth/refresh", "/auth/logout").permitAll()
-                        // "/events/*" (um segmento só) cobre GET /events e GET /events/{id} — as únicas rotas
-                        // realmente públicas. Não usar "/events/**" aqui: isso liberaria sem querer
-                        // sub-recursos administrativos como /events/{id}/staff, /orders e /door-control,
-                        // que precisam de autenticação (a checagem de dono/equipe roda depois, na service layer).
-                        .requestMatchers(HttpMethod.GET, "/events", "/events/*", "/companies/*", "/ticket-types/*/batches").permitAll()
+                        // "/events/*" (um segmento só) cobre GET /events e GET /events/{id}; "/events/*/ticket-types"
+                        // também é público de propósito (página pública do evento mostra os tipos de ingresso e
+                        // preço) — os dois usam CurrentUser.companyIdOrNull() e nunca lançam pra anônimo. Não usar
+                        // "/events/**" aqui: isso liberaria sem querer sub-recursos administrativos como
+                        // /events/{id}/staff, /orders e /door-control, que precisam de autenticação (a checagem
+                        // de dono/equipe roda depois, na service layer).
+                        .requestMatchers(HttpMethod.GET, "/events", "/events/*", "/events/*/ticket-types",
+                                "/companies/*", "/ticket-types/*/batches").permitAll()
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
