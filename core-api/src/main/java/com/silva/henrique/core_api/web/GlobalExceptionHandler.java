@@ -15,9 +15,14 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    /**
+     * 404 em vez de 403 de propósito: todo AccessDeniedException da aplicação é uma checagem de
+     * dono/equipe (nunca autenticação) — devolver 403 confirmaria pra quem não tem acesso que o
+     * recurso existe. Preferimos "não encontrado" a "sem permissão".
+     */
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<Map<String, Object>> handleAccessDenied(AccessDeniedException ex) {
-        return body(HttpStatus.FORBIDDEN, ex.getMessage());
+        return body(HttpStatus.NOT_FOUND, "Recurso não encontrado.");
     }
 
     @ExceptionHandler(ResponseStatusException.class)
