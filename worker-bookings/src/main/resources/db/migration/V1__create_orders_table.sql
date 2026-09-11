@@ -14,6 +14,7 @@ CREATE TABLE orders (
     payment_reference VARCHAR(255),
     asaas_checkout_id VARCHAR(64),
     payment_url TEXT,
+    buyer_cpf_cnpj VARCHAR(20),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ck_orders_status CHECK (status IN ('PENDING','PAID','REFUNDED','FAILED','CANCELLED','REFUND_FAILED')),

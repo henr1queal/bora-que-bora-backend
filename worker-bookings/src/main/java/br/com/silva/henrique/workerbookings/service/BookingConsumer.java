@@ -76,7 +76,7 @@ public class BookingConsumer {
                     eventId, reservationId);
             newOrder = new Order(reservationId, eventId, UUID.fromString(message.ticketTypeId()), batchId,
                     UUID.fromString(message.userId()), message.quantity(), batch.getPrice(), subtotal, serviceFee,
-                    total, "FAILED", null, null);
+                    total, "FAILED", null, null, message.buyerCpfCnpj());
         } else {
             BuyerData buyer = new BuyerData(message.buyerName(), message.buyerEmail(), message.buyerCpfCnpj(),
                     message.buyerPhone(), message.buyerAddress(), message.buyerAddressNumber(),
@@ -84,7 +84,7 @@ public class BookingConsumer {
             CheckoutSession session = paymentGateway.createCheckout(UUID.randomUUID(), total, subtotal, producerWalletId, buyer);
             newOrder = new Order(reservationId, eventId, UUID.fromString(message.ticketTypeId()), batchId,
                     UUID.fromString(message.userId()), message.quantity(), batch.getPrice(), subtotal, serviceFee,
-                    total, "PENDING", session.checkoutId(), session.paymentUrl());
+                    total, "PENDING", session.checkoutId(), session.paymentUrl(), message.buyerCpfCnpj());
         }
 
         orderRepository.save(newOrder);

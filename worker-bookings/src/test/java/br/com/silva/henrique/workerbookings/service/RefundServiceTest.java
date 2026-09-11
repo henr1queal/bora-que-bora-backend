@@ -46,7 +46,7 @@ class RefundServiceTest {
     private Order paidOrder(String paymentReference) {
         Order order = new Order(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
                 UUID.randomUUID(), 1, BigDecimal.TEN, BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.TEN, "PAID",
-                "checkout-123", "https://sandbox.asaas.com/checkout/123");
+                "checkout-123", "https://sandbox.asaas.com/checkout/123", "11144477735");
         order.setPaymentReference(paymentReference);
         return order;
     }

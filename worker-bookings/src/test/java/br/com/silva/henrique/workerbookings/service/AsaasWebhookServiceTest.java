@@ -46,13 +46,16 @@ class AsaasWebhookServiceTest {
     @Mock
     private EmailService emailService;
 
+    @Mock
+    private OrderPaidProducer orderPaidProducer;
+
     @InjectMocks
     private AsaasWebhookService webhookService;
 
     private Order pendingOrder(UUID batchId) {
         return new Order(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), batchId, UUID.randomUUID(),
                 2, BigDecimal.TEN, BigDecimal.valueOf(20), BigDecimal.ZERO, BigDecimal.valueOf(20), "PENDING",
-                "checkout-123", "https://sandbox.asaas.com/checkout/123");
+                "checkout-123", "https://sandbox.asaas.com/checkout/123", "11144477735");
     }
 
     private User buyerOf(Order order) {
@@ -78,6 +81,7 @@ class AsaasWebhookServiceTest {
         verify(orderRepository).save(order);
         assertThat(order.getPaymentReference()).isEqualTo("pay_xyz");
         verify(emailService).sendPurchaseConfirmed("comprador@teste.com", 2, order.getTotalAmount());
+        verify(orderPaidProducer).publish(order.getId());
     }
 
     @Test
