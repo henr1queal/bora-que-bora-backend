@@ -90,5 +90,44 @@ public class DevDataSeeder implements CommandLineRunner {
 
         event.publish();
         eventRepository.save(event);
+
+        seedExtraEventsForPagination(company);
+    }
+
+    /** Só serve pra ter volume suficiente pra testar paginação (catálogo público e "Meus eventos"). */
+    private void seedExtraEventsForPagination(Company company) {
+        String[] names = {
+                "Noite de Forró", "Festival de Verão", "Stand-up Comedy Night", "Show Acústico",
+                "Baile Eletrônico", "Sunset Session", "Rock in Praça", "Festa Junina Fora de Época",
+                "Samba no Terraço", "Trap House", "Reggae na Praia", "Sertanejo Universitário",
+                "Noite do Pagode", "Festival Indie", "Show de Encerramento", "Carnaval Fora de Época",
+                "Funk Explosion", "Jazz & Blues Night", "Tributo aos Anos 80", "Rave na Serra",
+                "Feira de Música Autoral", "Show Beneficente", "Virada Cultural", "Encontro de DJs",
+        };
+        String[][] cityState = {
+                {"Maceió", "AL"}, {"Recife", "PE"}, {"Salvador", "BA"}, {"Fortaleza", "CE"},
+                {"João Pessoa", "PB"}, {"Natal", "RN"}, {"Aracaju", "SE"}, {"São Luís", "MA"},
+        };
+
+        for (int i = 0; i < names.length; i++) {
+            String[] location = cityState[i % cityState.length];
+            Event extraEvent = new Event(company.getId(), names[i],
+                    "<p>Evento de demonstração criado automaticamente pelo seeder de dev.</p>",
+                    BrazilianState.valueOf(location[1]), location[0], "Praça Central",
+                    Instant.now().plus(30L + i * 3, ChronoUnit.DAYS));
+            extraEvent.linkImages(SEED_IMAGE_URL, SEED_IMAGE_THUMBNAIL_URL);
+            eventRepository.save(extraEvent);
+
+            TicketType extraTicketType = new TicketType(extraEvent.getId(), "Pista", 0);
+            ticketTypeRepository.save(extraTicketType);
+
+            Batch extraBatch = new Batch(extraTicketType.getId(), "1º Lote", 1, new BigDecimal("50.00"), 100, null, null);
+            extraBatch.activate();
+            batchRepository.save(extraBatch);
+            batchRedisPublisher.publishActiveBatch(extraBatch);
+
+            extraEvent.publish();
+            eventRepository.save(extraEvent);
+        }
     }
 }
