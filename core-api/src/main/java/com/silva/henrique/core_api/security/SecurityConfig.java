@@ -4,6 +4,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -45,6 +46,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/events", "/events/*", "/events/*/ticket-types",
                                 "/companies/*", "/ticket-types/*/batches").permitAll()
                         .anyRequest().authenticated())
+                // Sem isso, o default do Spring Security pra "não autenticado" aqui é 403, não 401 —
+                // o front só tenta renovar o token automaticamente em 401 (browser-http.ts), então o
+                // access token expirar (15min) virava 403 sem retry, exigindo F5 manual pra funcionar.
+                .exceptionHandling(ex -> ex.authenticationEntryPoint(
+                        (request, response, authException) -> response.sendError(HttpStatus.UNAUTHORIZED.value())))
                 .addFilterBefore(loginRateLimitFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();

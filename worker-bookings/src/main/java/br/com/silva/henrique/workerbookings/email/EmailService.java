@@ -46,6 +46,17 @@ public class EmailService {
                 """.formatted(totalAmount));
     }
 
+    /** Comprador se autoatende no estorno sem passar pela produtora — ela precisa saber que o valor saiu da conta dela. */
+    public void sendRefundNotice(String toEmail, BigDecimal totalAmount, String eventName) {
+        send(toEmail, "Estorno processado — Bora que bora", """
+                Um comprador solicitou e recebeu o estorno automático de um ingresso do evento "%s".
+
+                Valor estornado: R$ %s (revertido da sua conta, incluindo o valor do split, se aplicável).
+
+                Isso acontece automaticamente dentro do prazo de cancelamento do comprador — nenhuma ação é necessária.
+                """.formatted(eventName, totalAmount));
+    }
+
     public void sendRefundFailed(String toEmail) {
         send(toEmail, "Estorno pendente — Bora que bora", """
                 Tentamos processar o estorno do seu pedido, mas houve uma falha no processamento.

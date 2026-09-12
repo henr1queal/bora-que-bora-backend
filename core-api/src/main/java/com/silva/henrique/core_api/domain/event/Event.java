@@ -60,6 +60,12 @@ public class Event {
     @Column(nullable = false)
     private EventStatus status = EventStatus.DRAFT;
 
+    @Column(columnDefinition = "TEXT")
+    private String rejectionReason;
+
+    @Column(nullable = false)
+    private boolean gatesOpen = false;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -79,8 +85,28 @@ public class Event {
         this.startsAt = startsAt;
     }
 
-    public void publish() {
+    /** Produtora clica em "publicar" — vai pra fila de revisão, não fica público ainda. */
+    public void submitForReview() {
+        this.status = EventStatus.PENDING_REVIEW;
+        this.rejectionReason = null;
+    }
+
+    public void approve() {
         this.status = EventStatus.PUBLISHED;
+    }
+
+    /** Volta pra rascunho com o motivo, pra produtora corrigir e reenviar. */
+    public void reject(String reason) {
+        this.status = EventStatus.DRAFT;
+        this.rejectionReason = reason;
+    }
+
+    public void openGates() {
+        this.gatesOpen = true;
+    }
+
+    public void closeGates() {
+        this.gatesOpen = false;
     }
 
     public void cancel() {

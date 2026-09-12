@@ -109,6 +109,10 @@ public class TicketService {
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Evento não encontrado."));
         requireOwnerOrStaff(event, currentUserId);
 
+        if (!event.isGatesOpen()) {
+            throw new ResponseStatusException(CONFLICT, "Portão fechado — abra o portão antes de validar ingressos.");
+        }
+
         if (ticketRepository.markUsedIfValid(code, currentUserId) == 0) {
             Ticket current = ticketRepository.findByCode(code).orElseThrow();
             if (current.getStatus() == TicketStatus.USED) {
@@ -149,6 +153,7 @@ public class TicketService {
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Tipo de ingresso não encontrado."));
         User buyer = userRepository.findById(ticket.getBuyerUserId())
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Comprador não encontrado."));
+        Company company = companyRepository.findById(event.getCompanyId()).orElse(null);
         int totalInOrder = ticketRepository.findByOrderIdOrderBySequenceInOrder(ticket.getOrderId()).size();
 
         String location = (event.getStreet() != null && !event.getStreet().isBlank() ? event.getStreet() + " — " : "")
@@ -166,7 +171,9 @@ public class TicketService {
                 ticketType.getName(),
                 holderName,
                 ticket.getSequenceInOrder(),
-                totalInOrder);
+                totalInOrder,
+                company != null ? company.getName() : null,
+                company != null ? company.getDocument() : null);
 
         return ticketPdfService.generate(data);
     }

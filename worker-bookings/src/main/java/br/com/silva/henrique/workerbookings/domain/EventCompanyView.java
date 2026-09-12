@@ -9,7 +9,10 @@ import lombok.NoArgsConstructor;
 
 import java.util.UUID;
 
-/** Não-owning — a tabela "events" pertence ao core-api. Só lemos o company_id pra resolver o walletId da produtora. */
+/**
+ * Não-owning — a tabela "events" pertence ao core-api. Lemos o company_id (resolver o walletId da
+ * produtora) e o nome do evento (usado só em texto de e-mail, nunca em decisão de negócio).
+ */
 @Entity
 @Table(name = "events")
 @Getter
@@ -21,4 +24,6 @@ public class EventCompanyView {
 
     @Column(name = "company_id")
     private UUID companyId;
+
+    private String name;
 }

@@ -2,6 +2,7 @@ package com.silva.henrique.tickets_api.security;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -24,6 +25,11 @@ public class SecurityConfig {
                         // isso qualquer exceção (400/404/409...) virava 403 aqui, mascarando o status real.
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())
+                // Sem isso, "não autenticado" aqui vira 403 por padrão, não 401 — o frontend só tenta
+                // renovar o token automaticamente em 401, então o access token expirar virava 403 sem
+                // retry, exigindo F5 manual pra funcionar de novo.
+                .exceptionHandling(ex -> ex.authenticationEntryPoint(
+                        (request, response, authException) -> response.sendError(HttpStatus.UNAUTHORIZED.value())))
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterAfter(purchaseRateLimitFilter, JwtAuthenticationFilter.class);
         return http.build();

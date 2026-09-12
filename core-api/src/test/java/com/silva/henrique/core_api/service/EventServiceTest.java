@@ -1,0 +1,303 @@
+package com.silva.henrique.core_api.service;
+
+import com.silva.henrique.core_api.domain.batch.BatchRepository;
+import com.silva.henrique.core_api.domain.company.CompanyRepository;
+import com.silva.henrique.core_api.domain.event.BrazilianState;
+import com.silva.henrique.core_api.domain.event.Event;
+import com.silva.henrique.core_api.domain.event.EventRepository;
+import com.silva.henrique.core_api.domain.event.EventStatus;
+import com.silva.henrique.core_api.domain.tickettype.TicketTypeRepository;
+import com.silva.henrique.core_api.domain.user.UserRole;
+import com.silva.henrique.core_api.security.AuthenticatedPrincipal;
+import com.silva.henrique.core_api.web.dto.EventInput;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class EventServiceTest {
+
+    @Mock
+    private EventRepository eventRepository;
+    @Mock
+    private CompanyRepository companyRepository;
+    @Mock
+    private HtmlSanitizerService htmlSanitizerService;
+    @Mock
+    private EventCancellationProducer eventCancellationProducer;
+    @Mock
+    private com.silva.henrique.core_api.image.ImageProcessingService imageProcessingService;
+    @Mock
+    private com.silva.henrique.core_api.storage.ObjectStorageClient objectStorageClient;
+    @Mock
+    private TicketTypeRepository ticketTypeRepository;
+    @Mock
+    private BatchRepository batchRepository;
+    @Mock
+    private TicketService ticketService;
+    @Mock
+    private com.silva.henrique.core_api.email.EmailService emailService;
+
+    private EventService eventService;
+
+    @BeforeEach
+    void setUp() {
+        eventService = new EventService(eventRepository, companyRepository, htmlSanitizerService,
+                eventCancellationProducer, imageProcessingService, objectStorageClient, ticketTypeRepository,
+                batchRepository, ticketService, emailService);
+        lenient().when(htmlSanitizerService.sanitize(any())).thenAnswer(inv -> inv.getArgument(0));
+    }
+
+    private EventInput inputWithStartsAt(Instant startsAt) {
+        return new EventInput("Show Teste", "<p>x</p>", BrazilianState.AL, "Maceió", "Rua X", startsAt);
+    }
+
+    private Event eventOf(UUID companyId, Instant startsAt) {
+        Event event = new Event(companyId, "Show Teste", "<p>x</p>", BrazilianState.AL, "Maceió", "Rua X", startsAt);
+        ReflectionTestUtils.setField(event, "id", UUID.randomUUID());
+        return event;
+    }
+
+    private void loginAs(UserRole role) {
+        var principal = new AuthenticatedPrincipal(UUID.randomUUID(), null, role);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null, List.of()));
+    }
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void create_comDataFutura_criaComSucesso() {
+        UUID companyId = UUID.randomUUID();
+        Instant future = Instant.now().plus(30, ChronoUnit.DAYS);
+
+        eventService.create(companyId, inputWithStartsAt(future));
+
+        verify(eventRepository).save(any(Event.class));
+    }
+
+    @Test
+    void create_comDataPassada_rejeitaCom400() {
+        UUID companyId = UUID.randomUUID();
+        Instant past = Instant.now().minus(1, ChronoUnit.DAYS);
+
+        assertThatThrownBy(() -> eventService.create(companyId, inputWithStartsAt(past)))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("futuro");
+    }
+
+    @Test
+    void update_eventoDraftComDataPassada_rejeitaCom400() {
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId, Instant.now().plus(30, ChronoUnit.DAYS));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        Instant past = Instant.now().minus(1, ChronoUnit.DAYS);
+        assertThatThrownBy(() -> eventService.update(event.getId(), companyId, inputWithStartsAt(past)))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("futuro");
+    }
+
+    @Test
+    void update_eventoPublicadoComMesmaDataJaPassada_naoQuebra() {
+        UUID companyId = UUID.randomUUID();
+        Instant pastStartsAt = Instant.now().minus(1, ChronoUnit.DAYS);
+        Event event = eventOf(companyId, pastStartsAt);
+        event.approve();
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        eventService.update(event.getId(), companyId, inputWithStartsAt(pastStartsAt));
+
+        assertThat(event.getStartsAt()).isEqualTo(pastStartsAt);
+    }
+
+    @Test
+    void publish_eventoValido_vaiParaRevisaoEmVezDePublicarDireto() {
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId, Instant.now().plus(30, ChronoUnit.DAYS));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        var company = new com.silva.henrique.core_api.domain.company.Company(
+                UUID.randomUUID(), "Produtora", null, "a@a.com", "1");
+        company.linkAsaasWallet("wallet-123");
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(company));
+        var ticketType = new com.silva.henrique.core_api.domain.tickettype.TicketType(event.getId(), "Pista", 0);
+        ReflectionTestUtils.setField(ticketType, "id", UUID.randomUUID());
+        when(ticketTypeRepository.findByEventIdOrderByDisplayOrderAsc(event.getId())).thenReturn(List.of(ticketType));
+        when(batchRepository.existsByTicketTypeId(ticketType.getId())).thenReturn(true);
+
+        eventService.publish(event.getId(), companyId);
+
+        assertThat(event.getStatus()).isEqualTo(EventStatus.PENDING_REVIEW);
+    }
+
+    @Test
+    void approve_comoRoot_publicaEventoEAvisaProdutoraPorEmail() {
+        loginAs(UserRole.ROOT);
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId, Instant.now().plus(30, ChronoUnit.DAYS));
+        event.submitForReview();
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        var company = new com.silva.henrique.core_api.domain.company.Company(
+                UUID.randomUUID(), "Produtora", null, "produtora@teste.com", "1");
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(company));
+
+        eventService.approve(event.getId());
+
+        assertThat(event.getStatus()).isEqualTo(EventStatus.PUBLISHED);
+        verify(emailService).sendEventApproved("produtora@teste.com", event.getName());
+    }
+
+    @Test
+    void approve_semSerRoot_negaAcesso() {
+        loginAs(UserRole.USER);
+        UUID eventId = UUID.randomUUID();
+
+        assertThatThrownBy(() -> eventService.approve(eventId)).isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void approve_eventoNaoEstaPendente_rejeitaComConflito() {
+        loginAs(UserRole.ROOT);
+        Event event = eventOf(UUID.randomUUID(), Instant.now().plus(30, ChronoUnit.DAYS));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        assertThatThrownBy(() -> eventService.approve(event.getId()))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("aguardando revisão");
+    }
+
+    @Test
+    void reject_comoRoot_voltaParaDraftComMotivo() {
+        loginAs(UserRole.ROOT);
+        Event event = eventOf(UUID.randomUUID(), Instant.now().plus(30, ChronoUnit.DAYS));
+        event.submitForReview();
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        eventService.reject(event.getId(), "Nome de evento já usado por outra produtora.");
+
+        assertThat(event.getStatus()).isEqualTo(EventStatus.DRAFT);
+        assertThat(event.getRejectionReason()).isEqualTo("Nome de evento já usado por outra produtora.");
+    }
+
+    @Test
+    void reject_semSerRoot_negaAcesso() {
+        loginAs(UserRole.USER);
+        UUID eventId = UUID.randomUUID();
+
+        assertThatThrownBy(() -> eventService.reject(eventId, "motivo"))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void listPendingReview_semSerRoot_negaAcesso() {
+        loginAs(UserRole.USER);
+        Pageable pageable = Pageable.ofSize(20);
+
+        assertThatThrownBy(() -> eventService.listPendingReview(pageable)).isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void openGates_comoDono_abrePortao() {
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId, Instant.now().plus(30, ChronoUnit.DAYS));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        eventService.openGates(event.getId(), companyId);
+
+        assertThat(event.isGatesOpen()).isTrue();
+    }
+
+    @Test
+    void openGates_comoRootSemSerDono_tambemFunciona() {
+        loginAs(UserRole.ROOT);
+        Event event = eventOf(UUID.randomUUID(), Instant.now().plus(30, ChronoUnit.DAYS));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        eventService.openGates(event.getId(), UUID.randomUUID());
+
+        assertThat(event.isGatesOpen()).isTrue();
+    }
+
+    @Test
+    void openGates_terceiroSemSerDonoNemRoot_negaAcesso() {
+        loginAs(UserRole.USER);
+        Event event = eventOf(UUID.randomUUID(), Instant.now().plus(30, ChronoUnit.DAYS));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        assertThatThrownBy(() -> eventService.openGates(event.getId(), UUID.randomUUID()))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThat(event.isGatesOpen()).isFalse();
+    }
+
+    @Test
+    void closeGates_comoDono_fechaPortao() {
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId, Instant.now().plus(30, ChronoUnit.DAYS));
+        event.openGates();
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        eventService.closeGates(event.getId(), companyId);
+
+        assertThat(event.isGatesOpen()).isFalse();
+    }
+
+    @Test
+    void listPendingReview_comoRoot_filtraPorPendingReview() {
+        loginAs(UserRole.ROOT);
+        Pageable pageable = Pageable.ofSize(20);
+        when(eventRepository.search(isNull(), eq("PENDING_REVIEW"), isNull(), isNull(), eq(pageable)))
+                .thenReturn(Page.empty());
+
+        eventService.listPendingReview(pageable);
+
+        verify(eventRepository).search(isNull(), eq("PENDING_REVIEW"), isNull(), isNull(), eq(pageable));
+    }
+
+    @Test
+    void searchAsAdmin_semSerRoot_negaAcesso() {
+        loginAs(UserRole.USER);
+
+        assertThatThrownBy(() -> eventService.searchAsAdmin(EventStatus.PUBLISHED, null, Pageable.ofSize(20)))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void searchAsAdmin_comoRoot_filtraPorStatusEQuery() {
+        loginAs(UserRole.ROOT);
+        Pageable pageable = Pageable.ofSize(20);
+        when(eventRepository.search(isNull(), eq("PUBLISHED"), isNull(), eq("forro:*"), eq(pageable)))
+                .thenReturn(Page.empty());
+
+        eventService.searchAsAdmin(EventStatus.PUBLISHED, "forro", pageable);
+
+        verify(eventRepository).search(isNull(), eq("PUBLISHED"), isNull(), eq("forro:*"), eq(pageable));
+    }
+}

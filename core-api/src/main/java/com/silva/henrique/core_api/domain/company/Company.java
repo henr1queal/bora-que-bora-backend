@@ -41,6 +41,9 @@ public class Company {
 
     private String contactPhone;
 
+    @Column(length = 1000)
+    private String about;
+
     private String asaasWalletId;
 
     @Column(nullable = false, updatable = false)

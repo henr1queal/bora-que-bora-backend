@@ -69,10 +69,12 @@ class TicketServiceTest {
                 "http://localhost:3000");
     }
 
+    /** Portão aberto por padrão — os testes de checkin aqui são sobre outra coisa, não sobre o portão em si. */
     private Event eventOf(UUID companyId) {
         Event event = new Event(companyId, "Show Teste", "<p>x</p>", BrazilianState.AL, "Maceió", "Rua X",
                 Instant.now().plus(30, java.time.temporal.ChronoUnit.DAYS));
         ReflectionTestUtils.setField(event, "id", UUID.randomUUID());
+        event.openGates();
         return event;
     }
 
@@ -162,6 +164,26 @@ class TicketServiceTest {
         ticketService.checkin("abc123", ownerId);
 
         verify(ticketRepository).markUsedIfValid("abc123", ownerId);
+    }
+
+    @Test
+    void checkin_portaoFechado_rejeitaSemValidar() {
+        UUID ownerId = UUID.randomUUID();
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId);
+        event.closeGates();
+        Ticket ticket = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), 1, "abc123", "11144477735");
+
+        when(ticketRepository.findByCode("abc123")).thenReturn(Optional.of(ticket));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(new Company(ownerId, "X", null, "a@a.com", "1")));
+
+        assertThatThrownBy(() -> ticketService.checkin("abc123", ownerId))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("Portão fechado");
+
+        verify(ticketRepository, never()).markUsedIfValid(any(), any());
     }
 
     @Test

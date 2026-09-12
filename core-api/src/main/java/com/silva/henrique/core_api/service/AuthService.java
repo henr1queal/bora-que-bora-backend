@@ -3,9 +3,11 @@ package com.silva.henrique.core_api.service;
 import com.silva.henrique.core_api.domain.company.CompanyRepository;
 import com.silva.henrique.core_api.domain.user.User;
 import com.silva.henrique.core_api.domain.user.UserRepository;
+import com.silva.henrique.core_api.domain.user.UserStatus;
 import com.silva.henrique.core_api.security.JwtService;
 import com.silva.henrique.core_api.security.RefreshTokenService;
 import com.silva.henrique.core_api.web.dto.AuthOutput;
+import com.silva.henrique.core_api.web.dto.BuyerProfileInput;
 import com.silva.henrique.core_api.web.dto.ChangePasswordInput;
 import com.silva.henrique.core_api.web.dto.LoginInput;
 import com.silva.henrique.core_api.web.dto.RegisterInput;
@@ -17,6 +19,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.UUID;
 
 import static org.springframework.http.HttpStatus.CONFLICT;
+import static org.springframework.http.HttpStatus.FORBIDDEN;
 import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
 @Service
@@ -58,6 +61,7 @@ public class AuthService {
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             throw new ResponseStatusException(UNAUTHORIZED, "E-mail ou senha inválidos.");
         }
+        requireNotBanned(user);
         return issueTokens(user);
     }
 
@@ -68,6 +72,7 @@ public class AuthService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "Usuário não encontrado."));
 
+        requireNotBanned(user);
         return issueTokens(user);
     }
 
@@ -86,11 +91,32 @@ public class AuthService {
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
     }
 
+    @Transactional
+    public AuthOutput updateBuyerProfile(UUID userId, BuyerProfileInput input) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "Usuário não encontrado."));
+        user.updateBuyerProfile(input.cpfCnpj(), input.phone(), input.address(), input.addressNumber(),
+                input.postalCode(), input.province());
+        return toOutput(user);
+    }
+
+    private void requireNotBanned(User user) {
+        if (user.getStatus() == UserStatus.BANNED) {
+            throw new ResponseStatusException(FORBIDDEN, "Esta conta foi banida.");
+        }
+    }
+
     private AuthSession issueTokens(User user) {
         UUID companyId = companyRepository.findByOwnerUserId(user.getId()).map(c -> c.getId()).orElse(null);
-        String accessToken = jwtService.generateAccessToken(user.getId(), user.getEmail(), companyId);
+        String accessToken = jwtService.generateAccessToken(user.getId(), user.getEmail(), companyId, user.getRole());
         String refreshToken = refreshTokenService.issue(user.getId());
-        AuthOutput output = new AuthOutput(user.getId(), user.getName(), user.getEmail(), companyId);
-        return new AuthSession(accessToken, refreshToken, output);
+        return new AuthSession(accessToken, refreshToken, toOutput(user));
+    }
+
+    private AuthOutput toOutput(User user) {
+        UUID companyId = companyRepository.findByOwnerUserId(user.getId()).map(c -> c.getId()).orElse(null);
+        return new AuthOutput(user.getId(), user.getName(), user.getEmail(), companyId, user.getRole(),
+                user.getCpfCnpj(), user.getPhone(), user.getAddress(), user.getAddressNumber(),
+                user.getPostalCode(), user.getProvince());
     }
 }

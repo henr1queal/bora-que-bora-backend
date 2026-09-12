@@ -9,7 +9,10 @@ import lombok.NoArgsConstructor;
 
 import java.util.UUID;
 
-/** Não-owning — a tabela "companies" pertence ao core-api. Só lemos o walletId Asaas vinculado pela produtora. */
+/**
+ * Não-owning — a tabela "companies" pertence ao core-api. Lemos o walletId Asaas vinculado pela
+ * produtora e o e-mail de contato (pra avisar a produtora de estornos autoatendidos pelo comprador).
+ */
 @Entity
 @Table(name = "companies")
 @Getter
@@ -21,4 +24,9 @@ public class CompanyWalletView {
 
     @Column(name = "asaas_wallet_id")
     private String asaasWalletId;
+
+    private String name;
+
+    @Column(name = "contact_email")
+    private String contactEmail;
 }

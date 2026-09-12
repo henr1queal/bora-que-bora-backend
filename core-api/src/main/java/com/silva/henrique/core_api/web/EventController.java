@@ -2,12 +2,14 @@ package com.silva.henrique.core_api.web;
 
 import com.silva.henrique.core_api.domain.event.BrazilianState;
 import com.silva.henrique.core_api.security.CurrentUser;
+import com.silva.henrique.core_api.service.BatchService;
 import com.silva.henrique.core_api.service.EventService;
 import com.silva.henrique.core_api.service.OrderService;
 import com.silva.henrique.core_api.service.TicketService;
 import com.silva.henrique.core_api.web.dto.DoorControlTicketOutput;
 import com.silva.henrique.core_api.web.dto.EventInput;
 import com.silva.henrique.core_api.web.dto.EventOutput;
+import com.silva.henrique.core_api.web.dto.EventStatsOutput;
 import com.silva.henrique.core_api.web.dto.MyDoorControlEventOutput;
 import com.silva.henrique.core_api.web.dto.OrderOutput;
 import jakarta.validation.Valid;
@@ -36,11 +38,14 @@ public class EventController {
     private final EventService eventService;
     private final OrderService orderService;
     private final TicketService ticketService;
+    private final BatchService batchService;
 
-    public EventController(EventService eventService, OrderService orderService, TicketService ticketService) {
+    public EventController(EventService eventService, OrderService orderService, TicketService ticketService,
+                            BatchService batchService) {
         this.eventService = eventService;
         this.orderService = orderService;
         this.ticketService = ticketService;
+        this.batchService = batchService;
     }
 
     @PostMapping
@@ -76,6 +81,24 @@ public class EventController {
         return ResponseEntity.ok(eventService.cancel(id, CurrentUser.companyId()));
     }
 
+    /** Dono OU ROOT — controla quando a portaria pode validar ingresso deste evento. */
+    @PostMapping("/{id}/gates/open")
+    public ResponseEntity<EventOutput> openGates(@PathVariable UUID id) {
+        return ResponseEntity.ok(eventService.openGates(id, CurrentUser.companyId()));
+    }
+
+    @PostMapping("/{id}/gates/close")
+    public ResponseEntity<EventOutput> closeGates(@PathVariable UUID id) {
+        return ResponseEntity.ok(eventService.closeGates(id, CurrentUser.companyId()));
+    }
+
+    /** Dono OU ROOT — encerra a venda de ingressos antes da hora, sem esperar o evento começar. */
+    @PostMapping("/{id}/close-sales")
+    public ResponseEntity<Void> closeSales(@PathVariable UUID id) {
+        batchService.closeSales(id, CurrentUser.companyId());
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/{id}/image")
     public ResponseEntity<EventOutput> uploadImage(@PathVariable UUID id, @RequestParam("file") MultipartFile file) {
         return ResponseEntity.ok(eventService.uploadImage(id, CurrentUser.companyId(), file));
@@ -84,6 +107,11 @@ public class EventController {
     @GetMapping("/{id}/orders")
     public ResponseEntity<Page<OrderOutput>> orders(@PathVariable UUID id, @PageableDefault(size = 20) Pageable pageable) {
         return ResponseEntity.ok(orderService.listByEvent(id, CurrentUser.companyId(), pageable));
+    }
+
+    @GetMapping("/{id}/stats")
+    public ResponseEntity<EventStatsOutput> stats(@PathVariable UUID id) {
+        return ResponseEntity.ok(orderService.getStats(id, CurrentUser.companyId()));
     }
 
     @GetMapping("/{id}/door-control")

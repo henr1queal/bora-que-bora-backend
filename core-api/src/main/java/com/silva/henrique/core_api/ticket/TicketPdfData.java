@@ -9,5 +9,7 @@ public record TicketPdfData(
         String ticketTypeName,
         String holderName,
         int sequenceInOrder,
-        int totalInOrder) {
+        int totalInOrder,
+        String companyName,
+        String companyDocument) {
 }

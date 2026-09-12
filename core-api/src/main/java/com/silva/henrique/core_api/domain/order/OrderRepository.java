@@ -4,7 +4,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -26,5 +28,18 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
     interface PendingQuantityByBatch {
         UUID getBatchId();
         Long getPendingQuantity();
+    }
+
+    /** Agregado por status pra tela de estatísticas do evento — uma linha por status presente. */
+    @Query("select o.status as status, count(o) as orderCount, coalesce(sum(o.quantity), 0) as ticketCount, " +
+            "coalesce(sum(o.subtotalAmount), 0) as subtotalSum from Order o where o.eventId = :eventId " +
+            "group by o.status")
+    List<EventStatsRow> aggregateByEventId(@Param("eventId") UUID eventId);
+
+    interface EventStatsRow {
+        String getStatus();
+        Long getOrderCount();
+        Long getTicketCount();
+        BigDecimal getSubtotalSum();
     }
 }

@@ -1,0 +1,1 @@
+ALTER TABLE companies ADD COLUMN about VARCHAR(1000);

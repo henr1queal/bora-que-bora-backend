@@ -31,4 +31,6 @@ public class BatchStockView {
 
     @Column(name = "quantity_available")
     private int quantityAvailable;
+
+    private String status;
 }

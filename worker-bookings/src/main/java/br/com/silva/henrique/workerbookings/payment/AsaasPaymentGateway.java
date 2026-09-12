@@ -48,14 +48,14 @@ public class AsaasPaymentGateway implements PaymentGateway {
 
     @Override
     public CheckoutSession createCheckout(UUID orderId, BigDecimal totalAmount, BigDecimal producerAmount,
-                                           String producerWalletId, BuyerData buyer) {
+                                           String producerWalletId, BuyerData buyer, String description) {
         AsaasCheckoutRequest request = new AsaasCheckoutRequest(
                 List.of("PIX", "CREDIT_CARD"),
                 List.of("DETACHED"),
                 minutesToExpire,
                 orderId.toString(),
                 new AsaasCheckoutRequest.Callback(successUrl, cancelUrl, expiredUrl),
-                List.of(new AsaasCheckoutRequest.Item("Ingresso", "Compra de ingresso", 1, totalAmount)),
+                List.of(new AsaasCheckoutRequest.Item("Ingresso", description, 1, totalAmount)),
                 new AsaasCheckoutRequest.CustomerData(buyer.name(), buyer.cpfCnpj(), buyer.email(), buyer.phone(),
                         buyer.address(), Integer.valueOf(buyer.addressNumber()), buyer.postalCode(), buyer.province(),
                         viaCepClient.resolveIbgeCity(buyer.postalCode())),

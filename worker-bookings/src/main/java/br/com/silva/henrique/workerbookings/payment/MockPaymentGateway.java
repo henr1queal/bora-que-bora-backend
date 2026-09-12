@@ -12,7 +12,7 @@ public class MockPaymentGateway implements PaymentGateway {
 
     @Override
     public CheckoutSession createCheckout(UUID orderId, BigDecimal totalAmount, BigDecimal producerAmount,
-                                           String producerWalletId, BuyerData buyer) {
+                                           String producerWalletId, BuyerData buyer, String description) {
         String checkoutId = "mock-checkout-" + UUID.randomUUID();
         return new CheckoutSession(checkoutId, "https://mock.invalid/checkout/" + checkoutId);
     }

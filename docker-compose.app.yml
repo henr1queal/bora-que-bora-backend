@@ -45,6 +45,7 @@ services:
       - REDIS_HOST=${DB_HOST:?defina DB_HOST no .env - IP privado da VPS de banco}
       - REDIS_PASSWORD=${REDIS_PASSWORD:?defina REDIS_PASSWORD no .env}
       - JWT_SECRET=${JWT_SECRET:?defina JWT_SECRET no .env (minimo 32 bytes) - sem isso o core-api e o tickets-api nao sobem}
+      - ROOT_ADMIN_EMAIL=${ROOT_ADMIN_EMAIL:-}
       - FRONTEND_ORIGIN=${FRONTEND_ORIGIN:?defina FRONTEND_ORIGIN no .env - dominio real do frontend em producao}
       - COOKIE_SECURE=${COOKIE_SECURE:-true}
       - MAIL_FROM=${MAIL_FROM:-no-reply@boraquebora.com.br}

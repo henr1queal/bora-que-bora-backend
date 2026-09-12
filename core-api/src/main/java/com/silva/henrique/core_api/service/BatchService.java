@@ -6,6 +6,7 @@ import com.silva.henrique.core_api.domain.batch.BatchStatus;
 import com.silva.henrique.core_api.domain.event.Event;
 import com.silva.henrique.core_api.domain.event.EventStatus;
 import com.silva.henrique.core_api.domain.tickettype.TicketType;
+import com.silva.henrique.core_api.domain.tickettype.TicketTypeRepository;
 import com.silva.henrique.core_api.redis.BatchRedisPublisher;
 import com.silva.henrique.core_api.web.dto.BatchInput;
 import com.silva.henrique.core_api.web.dto.BatchOutput;
@@ -30,13 +31,16 @@ public class BatchService {
 
     private final BatchRepository batchRepository;
     private final TicketTypeService ticketTypeService;
+    private final TicketTypeRepository ticketTypeRepository;
     private final EventService eventService;
     private final BatchRedisPublisher batchRedisPublisher;
 
     public BatchService(BatchRepository batchRepository, TicketTypeService ticketTypeService,
-                         EventService eventService, BatchRedisPublisher batchRedisPublisher) {
+                         TicketTypeRepository ticketTypeRepository, EventService eventService,
+                         BatchRedisPublisher batchRedisPublisher) {
         this.batchRepository = batchRepository;
         this.ticketTypeService = ticketTypeService;
+        this.ticketTypeRepository = ticketTypeRepository;
         this.eventService = eventService;
         this.batchRedisPublisher = batchRedisPublisher;
     }
@@ -183,6 +187,40 @@ public class BatchService {
 
     public List<Batch> findActiveEndingBefore(Instant instant) {
         return batchRepository.findByStatusAndEndsAtBefore(BatchStatus.ACTIVE, instant);
+    }
+
+    public List<Batch> findActiveForEventsStartingBefore(Instant instant) {
+        return batchRepository.findActiveForEventsStartingBefore(instant);
+    }
+
+    /**
+     * Encerra vendas antes da hora, sob ação da produtora ou do ROOT — fecha (de vez, sem ativar o
+     * próximo) todo lote ACTIVE de todos os tipos de ingresso do evento.
+     */
+    @Transactional
+    public void closeSales(UUID eventId, UUID currentUserCompanyId) {
+        Event event = eventService.findOrThrow(eventId);
+        eventService.requireOwnerOrRoot(event, currentUserCompanyId);
+        for (TicketType ticketType : ticketTypeRepository.findByEventIdOrderByDisplayOrderAsc(eventId)) {
+            batchRepository.findFirstByTicketTypeIdAndStatusOrderBySequenceAsc(ticketType.getId(), BatchStatus.ACTIVE)
+                    .ifPresent(batch -> closePermanently(batch.getId()));
+        }
+    }
+
+    /**
+     * Fecha o lote de vez — diferente de rollover(), não ativa o próximo lote agendado. Usado quando
+     * não faz sentido abrir um novo preço em seguida: o evento já começou (scheduler) ou a
+     * produtora/ROOT encerrou as vendas manualmente antes da hora. Idempotente: se o lote já não está
+     * mais ACTIVE, é retry/redelivery — não faz nada.
+     */
+    @Transactional
+    public void closePermanently(UUID batchId) {
+        Batch batch = batchRepository.findByIdForUpdate(batchId).orElseThrow();
+        if (batch.getStatus() != BatchStatus.ACTIVE) {
+            return;
+        }
+        batch.close(BatchStatus.CLOSED);
+        batchRedisPublisher.clearActiveBatch(batch.getTicketTypeId(), batch.getId());
     }
 
     public Batch findOrThrow(UUID id) {

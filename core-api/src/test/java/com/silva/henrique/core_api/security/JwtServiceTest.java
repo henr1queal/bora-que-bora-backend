@@ -1,5 +1,6 @@
 package com.silva.henrique.core_api.security;
 
+import com.silva.henrique.core_api.domain.user.UserRole;
 import org.junit.jupiter.api.Test;
 
 import java.util.UUID;
@@ -12,16 +13,17 @@ class JwtServiceTest {
     private static final String SECRET = "test-secret-com-pelo-menos-32-bytes-de-tamanho!!";
 
     @Test
-    void geraETornaAParsearOMesmoUserIdECompanyId() {
+    void geraETornaAParsearOMesmoUserIdECompanyIdERole() {
         JwtService jwtService = new JwtService(SECRET, 15);
         UUID userId = UUID.randomUUID();
         UUID companyId = UUID.randomUUID();
 
-        String token = jwtService.generateAccessToken(userId, "user@teste.com", companyId);
+        String token = jwtService.generateAccessToken(userId, "user@teste.com", companyId, UserRole.ROOT);
         AuthenticatedPrincipal principal = jwtService.parsePrincipal(token);
 
         assertThat(principal.userId()).isEqualTo(userId);
         assertThat(principal.companyId()).isEqualTo(companyId);
+        assertThat(principal.role()).isEqualTo(UserRole.ROOT);
     }
 
     @Test

@@ -4,6 +4,7 @@ import com.silva.henrique.core_api.security.CurrentUser;
 import com.silva.henrique.core_api.service.AuthService;
 import com.silva.henrique.core_api.service.AuthSession;
 import com.silva.henrique.core_api.web.dto.AuthOutput;
+import com.silva.henrique.core_api.web.dto.BuyerProfileInput;
 import com.silva.henrique.core_api.web.dto.ChangePasswordInput;
 import com.silva.henrique.core_api.web.dto.LoginInput;
 import com.silva.henrique.core_api.web.dto.RegisterInput;
@@ -91,6 +92,12 @@ public class AuthController {
     public ResponseEntity<Void> changePassword(@Valid @RequestBody ChangePasswordInput input) {
         authService.changePassword(CurrentUser.id(), input);
         return ResponseEntity.noContent().build();
+    }
+
+    /** Salva os dados de comprador (CPF, telefone, endereço) pra pré-preencher o checkout da próxima vez. */
+    @PutMapping("/buyer-profile")
+    public ResponseEntity<AuthOutput> updateBuyerProfile(@RequestBody BuyerProfileInput input) {
+        return ResponseEntity.ok(authService.updateBuyerProfile(CurrentUser.id(), input));
     }
 
     private void setSessionCookies(HttpServletResponse response, AuthSession session) {

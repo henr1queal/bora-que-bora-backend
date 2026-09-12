@@ -1,5 +1,6 @@
 package com.silva.henrique.core_api.security;
 
+import com.silva.henrique.core_api.domain.user.UserRole;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -17,6 +18,7 @@ import java.util.UUID;
 public class JwtService {
 
     private static final String CLAIM_COMPANY_ID = "companyId";
+    private static final String CLAIM_ROLE = "role";
 
     private final SecretKey key;
     private final long accessExpirationMinutes;
@@ -32,11 +34,12 @@ public class JwtService {
     }
 
     /** companyId é opcional — nem todo usuário tem empresa. Fica na claim pro client não precisar consultar. */
-    public String generateAccessToken(UUID userId, String email, UUID companyId) {
+    public String generateAccessToken(UUID userId, String email, UUID companyId, UserRole role) {
         Instant now = Instant.now();
         var builder = Jwts.builder()
                 .subject(userId.toString())
                 .claim("email", email)
+                .claim(CLAIM_ROLE, role.name())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plus(accessExpirationMinutes, ChronoUnit.MINUTES)));
 
@@ -52,6 +55,9 @@ public class JwtService {
         UUID userId = UUID.fromString(claims.getSubject());
         Object companyIdClaim = claims.get(CLAIM_COMPANY_ID);
         UUID companyId = companyIdClaim == null ? null : UUID.fromString((String) companyIdClaim);
-        return new AuthenticatedPrincipal(userId, companyId);
+        Object roleClaim = claims.get(CLAIM_ROLE);
+        // tokens emitidos antes desta feature não têm a claim — trata como USER (nunca ROOT por omissão).
+        UserRole role = roleClaim == null ? UserRole.USER : UserRole.valueOf((String) roleClaim);
+        return new AuthenticatedPrincipal(userId, companyId, role);
     }
 }

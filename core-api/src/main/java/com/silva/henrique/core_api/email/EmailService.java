@@ -40,6 +40,22 @@ public class EmailService {
                 """.formatted(eventName, frontendOrigin));
     }
 
+    public void sendEventApproved(String toEmail, String eventName) {
+        send(toEmail, "Evento aprovado — Bora que bora", """
+                Seu evento "%s" foi revisado e aprovado — já está publicado e visível no catálogo.
+                """.formatted(eventName));
+    }
+
+    public void sendEventRejected(String toEmail, String eventName, String reason) {
+        send(toEmail, "Evento não aprovado — Bora que bora", """
+                Seu evento "%s" não foi aprovado na revisão.
+
+                Motivo: %s
+
+                Você pode corrigir e enviar para revisão novamente pelo painel.
+                """.formatted(eventName, reason));
+    }
+
     private void send(String toEmail, String subject, String body) {
         try {
             SimpleMailMessage message = new SimpleMailMessage();

@@ -1,10 +1,16 @@
 package com.silva.henrique.core_api.service;
 
+import com.silva.henrique.core_api.domain.batch.Batch;
+import com.silva.henrique.core_api.domain.batch.BatchRepository;
 import com.silva.henrique.core_api.domain.event.Event;
+import com.silva.henrique.core_api.domain.event.EventRepository;
 import com.silva.henrique.core_api.domain.order.Order;
 import com.silva.henrique.core_api.domain.order.OrderRepository;
+import com.silva.henrique.core_api.domain.tickettype.TicketType;
+import com.silva.henrique.core_api.domain.tickettype.TicketTypeRepository;
 import com.silva.henrique.core_api.domain.user.User;
 import com.silva.henrique.core_api.domain.user.UserRepository;
+import com.silva.henrique.core_api.web.dto.EventStatsOutput;
 import com.silva.henrique.core_api.web.dto.OrderOutput;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -12,9 +18,13 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
@@ -24,22 +34,31 @@ public class OrderService {
 
     private final OrderRepository orderRepository;
     private final EventService eventService;
+    private final EventRepository eventRepository;
+    private final TicketTypeRepository ticketTypeRepository;
+    private final BatchRepository batchRepository;
     private final UserRepository userRepository;
     private final OrderRefundProducer orderRefundProducer;
     private final TicketService ticketService;
 
-    public OrderService(OrderRepository orderRepository, EventService eventService, UserRepository userRepository,
-                         OrderRefundProducer orderRefundProducer, TicketService ticketService) {
+    public OrderService(OrderRepository orderRepository, EventService eventService, EventRepository eventRepository,
+                         TicketTypeRepository ticketTypeRepository, BatchRepository batchRepository,
+                         UserRepository userRepository, OrderRefundProducer orderRefundProducer,
+                         TicketService ticketService) {
         this.orderRepository = orderRepository;
         this.eventService = eventService;
+        this.eventRepository = eventRepository;
+        this.ticketTypeRepository = ticketTypeRepository;
+        this.batchRepository = batchRepository;
         this.userRepository = userRepository;
         this.orderRefundProducer = orderRefundProducer;
         this.ticketService = ticketService;
     }
 
     public Page<OrderOutput> listMine(UUID buyerUserId, Pageable pageable) {
-        return orderRepository.findByBuyerUserIdOrderByCreatedAtDesc(buyerUserId, pageable)
-                .map(order -> toOutput(order, null, null));
+        Page<Order> orders = orderRepository.findByBuyerUserIdOrderByCreatedAtDesc(buyerUserId, pageable);
+        Names names = loadNames(orders.getContent());
+        return orders.map(order -> toOutput(order, null, null, names));
     }
 
     /** Visão da produtora: quem comprou ingresso pro evento dela. */
@@ -47,13 +66,53 @@ public class OrderService {
         Event event = eventService.findOrThrow(eventId);
         eventService.requireOwner(event, currentUserCompanyId);
 
-        return orderRepository.findByEventIdOrderByCreatedAtDesc(eventId, pageable)
-                .map(order -> {
-                    User buyer = userRepository.findById(order.getBuyerUserId()).orElse(null);
-                    String name = buyer == null ? null : buyer.getName();
-                    String email = buyer == null ? null : buyer.getEmail();
-                    return toOutput(order, name, email);
-                });
+        Page<Order> orders = orderRepository.findByEventIdOrderByCreatedAtDesc(eventId, pageable);
+        Names names = loadNames(orders.getContent());
+        return orders.map(order -> {
+            User buyer = userRepository.findById(order.getBuyerUserId()).orElse(null);
+            String name = buyer == null ? null : buyer.getName();
+            String email = buyer == null ? null : buyer.getEmail();
+            return toOutput(order, name, email, names);
+        });
+    }
+
+    public EventStatsOutput getStats(UUID eventId, UUID currentUserCompanyId) {
+        Event event = eventService.findOrThrow(eventId);
+        eventService.requireOwnerOrRoot(event, currentUserCompanyId);
+
+        long ticketsSold = 0;
+        long ordersPaid = 0;
+        long ordersPending = 0;
+        BigDecimal amountReceived = BigDecimal.ZERO;
+        BigDecimal amountPending = BigDecimal.ZERO;
+
+        for (OrderRepository.EventStatsRow row : orderRepository.aggregateByEventId(eventId)) {
+            if ("PAID".equals(row.getStatus())) {
+                ticketsSold = row.getTicketCount();
+                ordersPaid = row.getOrderCount();
+                amountReceived = row.getSubtotalSum();
+            } else if ("PENDING".equals(row.getStatus())) {
+                ordersPending = row.getOrderCount();
+                amountPending = row.getSubtotalSum();
+            }
+        }
+        return new EventStatsOutput(ticketsSold, ordersPaid, ordersPending, amountReceived, amountPending);
+    }
+
+    private record Names(Map<UUID, String> events, Map<UUID, String> ticketTypes, Map<UUID, String> batches) {
+    }
+
+    private Names loadNames(List<Order> orders) {
+        Map<UUID, String> events = eventRepository
+                .findAllById(orders.stream().map(Order::getEventId).collect(Collectors.toSet())).stream()
+                .collect(Collectors.toMap(Event::getId, Event::getName));
+        Map<UUID, String> ticketTypes = ticketTypeRepository
+                .findAllById(orders.stream().map(Order::getTicketTypeId).collect(Collectors.toSet())).stream()
+                .collect(Collectors.toMap(TicketType::getId, TicketType::getName));
+        Map<UUID, String> batches = batchRepository
+                .findAllById(orders.stream().map(Order::getBatchId).collect(Collectors.toSet())).stream()
+                .collect(Collectors.toMap(Batch::getId, Batch::getName));
+        return new Names(events, ticketTypes, batches);
     }
 
     /**
@@ -85,9 +144,11 @@ public class OrderService {
         ticketService.cancelForOrder(orderId);
     }
 
-    private OrderOutput toOutput(Order order, String buyerName, String buyerEmail) {
+    private OrderOutput toOutput(Order order, String buyerName, String buyerEmail, Names names) {
         return new OrderOutput(order.getId(), order.getSourceReservationId(), order.getEventId(),
-                order.getTicketTypeId(), order.getBatchId(), order.getQuantity(), order.getUnitPrice(),
+                names.events().get(order.getEventId()), order.getTicketTypeId(),
+                names.ticketTypes().get(order.getTicketTypeId()), order.getBatchId(),
+                names.batches().get(order.getBatchId()), order.getQuantity(), order.getUnitPrice(),
                 order.getSubtotalAmount(), order.getServiceFeeAmount(), order.getTotalAmount(), order.getStatus(),
                 order.getPaymentUrl(), buyerName, buyerEmail, order.getCreatedAt());
     }

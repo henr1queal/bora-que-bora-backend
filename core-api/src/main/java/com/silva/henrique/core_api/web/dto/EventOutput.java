@@ -17,5 +17,7 @@ public record EventOutput(
         String imageUrl,
         String imageThumbnailUrl,
         Instant startsAt,
-        EventStatus status) {
+        EventStatus status,
+        String rejectionReason,
+        boolean gatesOpen) {
 }

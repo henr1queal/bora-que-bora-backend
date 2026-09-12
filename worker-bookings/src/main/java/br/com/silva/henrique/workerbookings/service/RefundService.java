@@ -1,5 +1,9 @@
 package br.com.silva.henrique.workerbookings.service;
 
+import br.com.silva.henrique.workerbookings.domain.BatchStockRepository;
+import br.com.silva.henrique.workerbookings.domain.BatchStockView;
+import br.com.silva.henrique.workerbookings.domain.CompanyWalletRepository;
+import br.com.silva.henrique.workerbookings.domain.EventCompanyRepository;
 import br.com.silva.henrique.workerbookings.domain.Order;
 import br.com.silva.henrique.workerbookings.domain.OrderRepository;
 import br.com.silva.henrique.workerbookings.domain.UserRepository;
@@ -8,6 +12,7 @@ import br.com.silva.henrique.workerbookings.payment.PaymentGateway;
 import br.com.silva.henrique.workerbookings.payment.PaymentResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -19,13 +24,23 @@ public class RefundService {
     private final PaymentGateway paymentGateway;
     private final UserRepository userRepository;
     private final EmailService emailService;
+    private final EventCompanyRepository eventCompanyRepository;
+    private final CompanyWalletRepository companyWalletRepository;
+    private final BatchStockRepository batchStockRepository;
+    private final StringRedisTemplate redisTemplate;
 
     public RefundService(OrderRepository orderRepository, PaymentGateway paymentGateway,
-                          UserRepository userRepository, EmailService emailService) {
+                          UserRepository userRepository, EmailService emailService,
+                          EventCompanyRepository eventCompanyRepository, CompanyWalletRepository companyWalletRepository,
+                          BatchStockRepository batchStockRepository, StringRedisTemplate redisTemplate) {
         this.orderRepository = orderRepository;
         this.paymentGateway = paymentGateway;
         this.userRepository = userRepository;
         this.emailService = emailService;
+        this.eventCompanyRepository = eventCompanyRepository;
+        this.companyWalletRepository = companyWalletRepository;
+        this.batchStockRepository = batchStockRepository;
+        this.redisTemplate = redisTemplate;
     }
 
     public void refundOne(Order order) {
@@ -39,6 +54,26 @@ public class RefundService {
         }
         orderRepository.save(order);
         notifyBuyer(order);
+        if ("REFUNDED".equals(order.getStatus())) {
+            notifyProducer(order);
+            restockToActiveBatch(order);
+        }
+    }
+
+    /** Devolve a unidade pro lote ativo hoje (não o original) — nunca reabre um lote antigo pro comprador ver. */
+    private void restockToActiveBatch(Order order) {
+        BatchStockView activeBatch = batchStockRepository
+                .findFirstByTicketTypeIdAndStatus(order.getTicketTypeId(), "ACTIVE")
+                .orElse(null);
+        if (activeBatch == null) {
+            log.info("Pedido {} estornado, mas não há lote ativo pro tipo de ingresso {} — estoque não devolvido.",
+                    order.getId(), order.getTicketTypeId());
+            return;
+        }
+        batchStockRepository.incrementAvailable(activeBatch.getId(), order.getQuantity());
+        redisTemplate.opsForValue().increment("batch:" + activeBatch.getId() + ":available", order.getQuantity());
+        log.info("Pedido {} estornado — {} unidade(s) devolvida(s) ao lote ativo {} (não ao lote original {}).",
+                order.getId(), order.getQuantity(), activeBatch.getId(), order.getBatchId());
     }
 
     private void notifyBuyer(Order order) {
@@ -49,6 +84,16 @@ public class RefundService {
                 emailService.sendRefundFailed(buyer.getEmail());
             }
         });
+    }
+
+    /** Estorno é autoatendido pelo comprador, sem passar pela produtora — ela precisa saber que o valor saiu da conta dela. */
+    private void notifyProducer(Order order) {
+        eventCompanyRepository.findById(order.getEventId()).ifPresent(event ->
+                companyWalletRepository.findById(event.getCompanyId()).ifPresent(company -> {
+                    if (company.getContactEmail() != null && !company.getContactEmail().isBlank()) {
+                        emailService.sendRefundNotice(company.getContactEmail(), order.getTotalAmount(), event.getName());
+                    }
+                }));
     }
 
     /** Pedidos pagos antes desta correção podem não ter o paymentReference resolvido ainda — resolve agora. */

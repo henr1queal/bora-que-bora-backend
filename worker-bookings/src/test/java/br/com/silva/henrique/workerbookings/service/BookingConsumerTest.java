@@ -77,6 +77,7 @@ class BookingConsumerTest {
         EventCompanyView event = new EventCompanyView();
         ReflectionTestUtils.setField(event, "id", eventId);
         ReflectionTestUtils.setField(event, "companyId", companyId);
+        ReflectionTestUtils.setField(event, "name", "Show Teste");
         return event;
     }
 
@@ -116,7 +117,7 @@ class BookingConsumerTest {
         when(batchStockRepository.findById(batchId)).thenReturn(Optional.of(batchOf(batchId, BigDecimal.TEN)));
         when(eventCompanyRepository.findById(eventId)).thenReturn(Optional.of(eventOf(eventId, companyId)));
         when(companyWalletRepository.findById(companyId)).thenReturn(Optional.of(walletOf(companyId, "wallet-123")));
-        when(paymentGateway.createCheckout(any(), any(), any(), any(), any()))
+        when(paymentGateway.createCheckout(any(), any(), any(), any(), any(), any()))
                 .thenReturn(new CheckoutSession("checkout-abc", "https://sandbox.asaas.com/checkout/abc"));
 
         consumer.consumeMessage(checkoutMessage(reservationId));
@@ -129,6 +130,11 @@ class BookingConsumerTest {
         assertThat(saved.getPaymentUrl()).isEqualTo("https://sandbox.asaas.com/checkout/abc");
         assertThat(saved.getHolderNamesJson()).isEqualTo("[\"Fulano de Tal\",\"Ciclana de Tal\"]");
         org.mockito.Mockito.verifyNoInteractions(orderFailedProducer);
+
+        var descriptionCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(paymentGateway)
+                .createCheckout(any(), any(), any(), any(), any(), descriptionCaptor.capture());
+        assertThat(descriptionCaptor.getValue()).isEqualTo("2x ingresso — Show Teste");
     }
 
     @Test
@@ -138,7 +144,7 @@ class BookingConsumerTest {
         when(batchStockRepository.findById(batchId)).thenReturn(Optional.of(batchOf(batchId, BigDecimal.TEN)));
         when(eventCompanyRepository.findById(eventId)).thenReturn(Optional.of(eventOf(eventId, companyId)));
         when(companyWalletRepository.findById(companyId)).thenReturn(Optional.of(walletOf(companyId, "wallet-123")));
-        when(paymentGateway.createCheckout(any(), any(), any(), any(), any()))
+        when(paymentGateway.createCheckout(any(), any(), any(), any(), any(), any()))
                 .thenThrow(new ResponseStatusException(BAD_GATEWAY, "Falha ao criar checkout na Asaas: 401 Unauthorized"));
 
         consumer.consumeMessage(checkoutMessage(reservationId));

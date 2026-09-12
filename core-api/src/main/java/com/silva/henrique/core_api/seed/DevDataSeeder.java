@@ -88,7 +88,7 @@ public class DevDataSeeder implements CommandLineRunner {
         batchRepository.save(batch);
         batchRedisPublisher.publishActiveBatch(batch);
 
-        event.publish();
+        event.approve();
         eventRepository.save(event);
 
         seedExtraEventsForPagination(company);
@@ -126,7 +126,7 @@ public class DevDataSeeder implements CommandLineRunner {
             batchRepository.save(extraBatch);
             batchRedisPublisher.publishActiveBatch(extraBatch);
 
-            extraEvent.publish();
+            extraEvent.approve();
             eventRepository.save(extraEvent);
         }
     }

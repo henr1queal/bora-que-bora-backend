@@ -26,4 +26,15 @@ public class BatchScheduler {
             batchService.rollover(batch.getId(), BatchStatus.CLOSED);
         }
     }
+
+    /**
+     * Vendas param quando o EVENTO começa, mesmo que o lote não tenha endsAt configurado (ou ainda
+     * não tenha chegado nele) — não faz sentido vender ingresso pra um evento que já está rolando.
+     */
+    @Scheduled(fixedDelayString = "${batch.scheduler.fixed-delay-ms}")
+    public void closeActiveBatchesOfStartedEvents() {
+        for (Batch batch : batchService.findActiveForEventsStartingBefore(Instant.now())) {
+            batchService.closePermanently(batch.getId());
+        }
+    }
 }

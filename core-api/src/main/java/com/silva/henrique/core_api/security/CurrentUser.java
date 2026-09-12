@@ -1,5 +1,7 @@
 package com.silva.henrique.core_api.security;
 
+import com.silva.henrique.core_api.domain.user.UserRole;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 
@@ -17,6 +19,18 @@ public final class CurrentUser {
     /** Pode ser null — nem todo usuário tem empresa. Vem direto da claim do JWT, sem consulta. */
     public static UUID companyId() {
         return principal().companyId();
+    }
+
+    /** Lança se quem está chamando não for ROOT — usar no início de todo endpoint/ação administrativa. */
+    public static void requireRoot() {
+        if (!isRoot()) {
+            throw new AccessDeniedException("Ação restrita a administradores.");
+        }
+    }
+
+    /** Não lança — útil quando ROOT é só *um* dos caminhos válidos (ex: dono OU ROOT). */
+    public static boolean isRoot() {
+        return principal().role() == UserRole.ROOT;
     }
 
     /** Para endpoints públicos que também aceitam chamador autenticado (ex: GET /events/{id}). Nunca lança. */

@@ -4,6 +4,7 @@ import br.com.silva.henrique.workerbookings.domain.BatchStockRepository;
 import br.com.silva.henrique.workerbookings.domain.BatchStockView;
 import br.com.silva.henrique.workerbookings.domain.CompanyWalletRepository;
 import br.com.silva.henrique.workerbookings.domain.EventCompanyRepository;
+import br.com.silva.henrique.workerbookings.domain.EventCompanyView;
 import br.com.silva.henrique.workerbookings.domain.Order;
 import br.com.silva.henrique.workerbookings.domain.OrderRepository;
 import br.com.silva.henrique.workerbookings.payment.BuyerData;
@@ -77,7 +78,9 @@ public class BookingConsumer {
                 .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
         BigDecimal total = subtotal.add(serviceFee);
 
-        String producerWalletId = resolveProducerWalletId(eventId);
+        EventCompanyView event = eventCompanyRepository.findById(eventId).orElse(null);
+        String producerWalletId = resolveProducerWalletId(event);
+        String description = message.quantity() + "x ingresso — " + (event != null ? event.getName() : "evento");
         String holderNamesJson = objectMapper.writeValueAsString(message.holderNames());
 
         Order newOrder;
@@ -91,7 +94,8 @@ public class BookingConsumer {
                     message.buyerPhone(), message.buyerAddress(), message.buyerAddressNumber(),
                     message.buyerPostalCode(), message.buyerProvince());
             try {
-                CheckoutSession session = paymentGateway.createCheckout(UUID.randomUUID(), total, subtotal, producerWalletId, buyer);
+                CheckoutSession session = paymentGateway.createCheckout(UUID.randomUUID(), total, subtotal,
+                        producerWalletId, buyer, description);
                 newOrder = new Order(reservationId, eventId, UUID.fromString(message.ticketTypeId()), batchId,
                         UUID.fromString(message.userId()), message.quantity(), batch.getPrice(), subtotal, serviceFee,
                         total, "PENDING", session.checkoutId(), session.paymentUrl(), message.buyerCpfCnpj(),
@@ -125,9 +129,11 @@ public class BookingConsumer {
                 total, "FAILED", null, null, message.buyerCpfCnpj(), holderNamesJson);
     }
 
-    private String resolveProducerWalletId(UUID eventId) {
-        return eventCompanyRepository.findById(eventId)
-                .flatMap(event -> companyWalletRepository.findById(event.getCompanyId()))
+    private String resolveProducerWalletId(EventCompanyView event) {
+        if (event == null) {
+            return null;
+        }
+        return companyWalletRepository.findById(event.getCompanyId())
                 .map(company -> company.getAsaasWalletId())
                 .orElse(null);
     }

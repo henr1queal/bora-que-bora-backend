@@ -3,7 +3,11 @@ package com.silva.henrique.core_api.service;
 import com.silva.henrique.core_api.domain.batch.Batch;
 import com.silva.henrique.core_api.domain.batch.BatchRepository;
 import com.silva.henrique.core_api.domain.batch.BatchStatus;
+import com.silva.henrique.core_api.domain.event.Event;
+import com.silva.henrique.core_api.domain.tickettype.TicketType;
+import com.silva.henrique.core_api.domain.tickettype.TicketTypeRepository;
 import com.silva.henrique.core_api.redis.BatchRedisPublisher;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -11,6 +15,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -28,6 +33,9 @@ class BatchServiceTest {
 
     @Mock
     private TicketTypeService ticketTypeService;
+
+    @Mock
+    private TicketTypeRepository ticketTypeRepository;
 
     @Mock
     private EventService eventService;
@@ -49,7 +57,8 @@ class BatchServiceTest {
 
     @org.junit.jupiter.api.BeforeEach
     void setUp() {
-        batchService = new BatchService(batchRepository, ticketTypeService, eventService, batchRedisPublisher);
+        batchService = new BatchService(batchRepository, ticketTypeService, ticketTypeRepository, eventService,
+                batchRedisPublisher);
     }
 
     @Test
@@ -92,5 +101,54 @@ class BatchServiceTest {
 
         verify(batchRepository, never()).findFirstByTicketTypeIdAndStatusOrderBySequenceAsc(any(), any());
         verify(batchRedisPublisher, never()).republishActiveBatchPointer(any());
+    }
+
+    @Test
+    void closePermanently_loteAtivo_fechaELimpaRedisSemAtivarProximo() {
+        UUID ticketTypeId = UUID.randomUUID();
+        Batch active = batch(ticketTypeId, BatchStatus.ACTIVE);
+        when(batchRepository.findByIdForUpdate(active.getId())).thenReturn(Optional.of(active));
+
+        batchService.closePermanently(active.getId());
+
+        assertThat(active.getStatus()).isEqualTo(BatchStatus.CLOSED);
+        verify(batchRedisPublisher).clearActiveBatch(ticketTypeId, active.getId());
+        // não deve nem consultar se existe próximo lote agendado — o evento já começou, não tem "próximo preço"
+        verify(batchRepository, never()).findFirstByTicketTypeIdAndStatusOrderBySequenceAsc(any(), any());
+    }
+
+    @Test
+    void closeSales_fechaOLoteAtivoDeCadaTipoDeIngressoDoEvento() {
+        UUID eventId = UUID.randomUUID();
+        UUID companyId = UUID.randomUUID();
+        Event event = new Event(companyId, "Show", "<p>x</p>",
+                com.silva.henrique.core_api.domain.event.BrazilianState.AL, "Maceió", "Rua X", Instant.now());
+        ReflectionTestUtils.setField(event, "id", eventId);
+        when(eventService.findOrThrow(eventId)).thenReturn(event);
+
+        TicketType pista = new TicketType(eventId, "Pista", 0);
+        ReflectionTestUtils.setField(pista, "id", UUID.randomUUID());
+        when(ticketTypeRepository.findByEventIdOrderByDisplayOrderAsc(eventId)).thenReturn(List.of(pista));
+
+        Batch active = batch(pista.getId(), BatchStatus.ACTIVE);
+        when(batchRepository.findFirstByTicketTypeIdAndStatusOrderBySequenceAsc(pista.getId(), BatchStatus.ACTIVE))
+                .thenReturn(Optional.of(active));
+        when(batchRepository.findByIdForUpdate(active.getId())).thenReturn(Optional.of(active));
+
+        batchService.closeSales(eventId, companyId);
+
+        assertThat(active.getStatus()).isEqualTo(BatchStatus.CLOSED);
+        verify(eventService).requireOwnerOrRoot(event, companyId);
+    }
+
+    @Test
+    void closePermanently_loteJaNaoEstaAtivo_ignoraIdempotente() {
+        UUID ticketTypeId = UUID.randomUUID();
+        Batch closed = batch(ticketTypeId, BatchStatus.CLOSED);
+        when(batchRepository.findByIdForUpdate(closed.getId())).thenReturn(Optional.of(closed));
+
+        batchService.closePermanently(closed.getId());
+
+        verify(batchRedisPublisher, never()).clearActiveBatch(any(), any());
     }
 }

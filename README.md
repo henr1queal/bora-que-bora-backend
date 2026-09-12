@@ -104,6 +104,7 @@ A URL do ngrok muda a cada restart do container (plano free) — repita os passo
 | `JWT_SECRET` | core-api, tickets-api | **obrigatório** | Segredo HS256 (mesmo valor nos dois serviços — tickets-api valida o JWT emitido pelo core-api) — mínimo 32 bytes. Sem fallback: a aplicação recusa subir se não estiver definido |
 | `JWT_ACCESS_EXPIRATION_MINUTES` | core-api | 15 | Validade do access token |
 | `JWT_REFRESH_EXPIRATION_DAYS` | core-api | 30 | Validade do refresh token |
+| `ROOT_ADMIN_EMAIL` | core-api | (vazio) | E-mail promovido a ROOT a cada subida (moderação de eventos, banimento de conta) — a conta precisa já existir |
 | `FRONTEND_ORIGIN` | core-api, worker-bookings | `http://localhost:3000` | Origin liberado no CORS (com cookie) e destino do redirect pós-checkout |
 | `COOKIE_SECURE` | core-api | `false` | `true` em produção (HTTPS) — exigido pro cookie `Secure` |
 | `SERVICE_FEE_PERCENTAGE` | worker-bookings | 10 | Taxa de conveniência (%) sobre o subtotal |

@@ -73,7 +73,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return principal;
         }
         return companyRepository.findByOwnerUserId(principal.userId())
-                .map(company -> new AuthenticatedPrincipal(principal.userId(), company.getId()))
+                .map(company -> new AuthenticatedPrincipal(principal.userId(), company.getId(), principal.role()))
                 .orElse(principal);
     }
 }

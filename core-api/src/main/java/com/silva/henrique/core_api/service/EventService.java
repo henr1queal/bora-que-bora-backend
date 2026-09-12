@@ -9,7 +9,9 @@ import com.silva.henrique.core_api.domain.event.EventStatus;
 import com.silva.henrique.core_api.domain.batch.BatchRepository;
 import com.silva.henrique.core_api.domain.tickettype.TicketType;
 import com.silva.henrique.core_api.domain.tickettype.TicketTypeRepository;
+import com.silva.henrique.core_api.email.EmailService;
 import com.silva.henrique.core_api.image.ImageProcessingService;
+import com.silva.henrique.core_api.security.CurrentUser;
 import com.silva.henrique.core_api.storage.ObjectStorageClient;
 import com.silva.henrique.core_api.web.dto.EventInput;
 import com.silva.henrique.core_api.web.dto.EventOutput;
@@ -22,6 +24,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -42,12 +45,13 @@ public class EventService {
     private final TicketTypeRepository ticketTypeRepository;
     private final BatchRepository batchRepository;
     private final TicketService ticketService;
+    private final EmailService emailService;
 
     public EventService(EventRepository eventRepository, CompanyRepository companyRepository,
                          HtmlSanitizerService htmlSanitizerService, EventCancellationProducer eventCancellationProducer,
                          ImageProcessingService imageProcessingService, ObjectStorageClient objectStorageClient,
                          TicketTypeRepository ticketTypeRepository, BatchRepository batchRepository,
-                         TicketService ticketService) {
+                         TicketService ticketService, EmailService emailService) {
         this.eventRepository = eventRepository;
         this.companyRepository = companyRepository;
         this.htmlSanitizerService = htmlSanitizerService;
@@ -57,11 +61,13 @@ public class EventService {
         this.ticketTypeRepository = ticketTypeRepository;
         this.batchRepository = batchRepository;
         this.ticketService = ticketService;
+        this.emailService = emailService;
     }
 
     @Transactional
     public EventOutput create(UUID companyId, EventInput input) {
         requireCompany(companyId);
+        requireFutureStartsAt(input.startsAt());
         Event event = new Event(companyId, input.name(), htmlSanitizerService.sanitize(input.description()),
                 input.state(), input.city(), input.street(), input.startsAt());
         eventRepository.save(event);
@@ -117,6 +123,9 @@ public class EventService {
         if (event.getStatus() != EventStatus.DRAFT && !event.getStartsAt().equals(input.startsAt())) {
             throw new ResponseStatusException(CONFLICT, "Não é possível alterar a data/hora de um evento já publicado.");
         }
+        if (event.getStatus() == EventStatus.DRAFT) {
+            requireFutureStartsAt(input.startsAt());
+        }
 
         event.setName(input.name());
         event.setDescription(htmlSanitizerService.sanitize(input.description()));
@@ -127,13 +136,75 @@ public class EventService {
         return toOutput(event);
     }
 
+    /** "Publicar" não deixa o evento público na hora — entra na fila de revisão do ROOT. */
     @Transactional
     public EventOutput publish(UUID id, UUID currentUserCompanyId) {
         Event event = findOrThrow(id);
         requireOwner(event, currentUserCompanyId);
         requirePaymentAccount(currentUserCompanyId);
         requireSellableTicketType(id);
-        event.publish();
+        event.submitForReview();
+        return toOutput(event);
+    }
+
+    /** Fila de moderação — só ROOT. */
+    public Page<EventOutput> listPendingReview(Pageable pageable) {
+        CurrentUser.requireRoot();
+        return eventRepository.search(null, EventStatus.PENDING_REVIEW.name(), null, null, pageable).map(this::toOutput);
+    }
+
+    /** Busca livre pra ações de emergência do ROOT (ex: achar um evento publicado pra abrir portão/encerrar venda). */
+    public Page<EventOutput> searchAsAdmin(EventStatus status, String query, Pageable pageable) {
+        CurrentUser.requireRoot();
+        String prefixQuery = toPrefixTsQuery(query);
+        String statusName = status == null ? null : status.name();
+        return eventRepository.search(null, statusName, null, prefixQuery, pageable).map(this::toOutput);
+    }
+
+    @Transactional
+    public EventOutput approve(UUID id) {
+        CurrentUser.requireRoot();
+        Event event = findOrThrow(id);
+        if (event.getStatus() != EventStatus.PENDING_REVIEW) {
+            throw new ResponseStatusException(CONFLICT, "Este evento não está aguardando revisão.");
+        }
+        event.approve();
+        notifyProducer(event, contactEmail -> emailService.sendEventApproved(contactEmail, event.getName()));
+        return toOutput(event);
+    }
+
+    @Transactional
+    public EventOutput reject(UUID id, String reason) {
+        CurrentUser.requireRoot();
+        Event event = findOrThrow(id);
+        if (event.getStatus() != EventStatus.PENDING_REVIEW) {
+            throw new ResponseStatusException(CONFLICT, "Este evento não está aguardando revisão.");
+        }
+        event.reject(reason);
+        notifyProducer(event, contactEmail -> emailService.sendEventRejected(contactEmail, event.getName(), reason));
+        return toOutput(event);
+    }
+
+    private void notifyProducer(Event event, java.util.function.Consumer<String> notify) {
+        companyRepository.findById(event.getCompanyId())
+                .map(Company::getContactEmail)
+                .filter(contactEmail -> contactEmail != null && !contactEmail.isBlank())
+                .ifPresent(notify);
+    }
+
+    @Transactional
+    public EventOutput openGates(UUID id, UUID currentUserCompanyId) {
+        Event event = findOrThrow(id);
+        requireOwnerOrRoot(event, currentUserCompanyId);
+        event.openGates();
+        return toOutput(event);
+    }
+
+    @Transactional
+    public EventOutput closeGates(UUID id, UUID currentUserCompanyId) {
+        Event event = findOrThrow(id);
+        requireOwnerOrRoot(event, currentUserCompanyId);
+        event.closeGates();
         return toOutput(event);
     }
 
@@ -179,6 +250,14 @@ public class EventService {
         }
     }
 
+    /** Portão/vendas: dono do evento OU ROOT (intervenção de emergência) — nunca terceiro qualquer. */
+    public void requireOwnerOrRoot(Event event, UUID currentUserCompanyId) {
+        boolean isOwner = currentUserCompanyId != null && event.getCompanyId().equals(currentUserCompanyId);
+        if (!isOwner && !CurrentUser.isRoot()) {
+            throw new AccessDeniedException("Você não é o dono deste evento.");
+        }
+    }
+
     /** Tipos de ingresso e lotes só podem ser criados/editados enquanto o evento ainda não foi publicado. */
     public void requireDraft(Event event) {
         if (event.getStatus() != EventStatus.DRAFT) {
@@ -189,6 +268,12 @@ public class EventService {
     private void requireCompany(UUID companyId) {
         if (companyId == null) {
             throw new ResponseStatusException(NOT_FOUND, "Crie uma empresa antes de criar um evento.");
+        }
+    }
+
+    private void requireFutureStartsAt(Instant startsAt) {
+        if (!startsAt.isAfter(Instant.now())) {
+            throw new ResponseStatusException(BAD_REQUEST, "A data/hora do evento precisa ser no futuro.");
         }
     }
 
@@ -215,6 +300,6 @@ public class EventService {
     private EventOutput toOutput(Event event) {
         return new EventOutput(event.getId(), event.getCompanyId(), event.getName(), event.getDescription(),
                 event.getState(), event.getCity(), event.getStreet(), event.getImageUrl(), event.getImageThumbnailUrl(),
-                event.getStartsAt(), event.getStatus());
+                event.getStartsAt(), event.getStatus(), event.getRejectionReason(), event.isGatesOpen());
     }
 }

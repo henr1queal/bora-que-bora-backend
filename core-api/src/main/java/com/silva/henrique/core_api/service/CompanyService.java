@@ -32,6 +32,7 @@ public class CompanyService {
         String document = normalizeDocument(input.document());
         requireDocumentAvailable(document, null);
         Company company = new Company(ownerUserId, input.name(), document, input.contactEmail(), input.contactPhone());
+        company.setAbout(input.about());
         companyRepository.save(company);
         return toOutput(company);
     }
@@ -52,6 +53,7 @@ public class CompanyService {
         company.setDocument(document);
         company.setContactEmail(input.contactEmail());
         company.setContactPhone(input.contactPhone());
+        company.setAbout(input.about());
         return toOutput(company);
     }
 
@@ -96,6 +98,6 @@ public class CompanyService {
     private CompanyOutput toOutput(Company company) {
         return new CompanyOutput(company.getId(), company.getOwnerUserId(), company.getName(),
                 company.getDocument(), company.getContactEmail(), company.getContactPhone(),
-                company.getAsaasWalletId());
+                company.getAbout(), company.getAsaasWalletId());
     }
 }
