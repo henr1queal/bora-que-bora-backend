@@ -107,6 +107,11 @@ A URL do ngrok muda a cada restart do container (plano free) — repita os passo
 | `ROOT_ADMIN_EMAIL` | core-api | (vazio) | E-mail promovido a ROOT a cada subida (moderação de eventos, banimento de conta) — a conta precisa já existir |
 | `FRONTEND_ORIGIN` | core-api, worker-bookings | `http://localhost:3000` | Origin liberado no CORS (com cookie) e destino do redirect pós-checkout |
 | `COOKIE_SECURE` | core-api | `false` | `true` em produção (HTTPS) — exigido pro cookie `Secure` |
+| `BREVO_SMTP_HOST` | core-api, worker-bookings | `smtp-relay.brevo.com` | Host SMTP usado pra todo e-mail transacional (aprovação/recusa de evento, convite de equipe, confirmação de compra, estorno) |
+| `BREVO_SMTP_PORT` | core-api, worker-bookings | 587 | Porta SMTP |
+| `BREVO_SMTP_USERNAME` | core-api, worker-bookings | (vazio) | Login SMTP da conta Brevo — **sem isso, todo e-mail falha silenciosamente** (nunca derruba o fluxo de compra/estorno, só não envia) |
+| `BREVO_SMTP_PASSWORD` | core-api, worker-bookings | (vazio) | Senha/chave SMTP da conta Brevo — mesma observação acima |
+| `MAIL_FROM` | core-api, worker-bookings | `no-reply@boraquebora.com.br` | Remetente usado em todo e-mail transacional |
 | `SERVICE_FEE_PERCENTAGE` | worker-bookings | 10 | Taxa de conveniência (%) sobre o subtotal |
 | `PAYMENT_GATEWAY` | worker-bookings | `mock` | `mock` (dev local, sem depender da Asaas) ou `asaas` (cria checkout de verdade) |
 | `ASAAS_BASE_URL` | worker-bookings | `https://api-sandbox.asaas.com` | trocar pra `https://api.asaas.com` em produção |

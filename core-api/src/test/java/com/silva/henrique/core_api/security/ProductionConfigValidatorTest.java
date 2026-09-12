@@ -30,28 +30,35 @@ class ProductionConfigValidatorTest {
 
     @Test
     void profileDev_naoAvisaMesmoComConfigDeDev() {
-        ProductionConfigValidator.checkAndWarn(true, false, "http://localhost:3000");
+        ProductionConfigValidator.checkAndWarn(true, false, "http://localhost:3000", "", "");
 
         assertThat(appender.list).isEmpty();
     }
 
     @Test
     void foraDoDev_cookieInseguro_avisa() {
-        ProductionConfigValidator.checkAndWarn(false, false, "https://boraquebora.com.br");
+        ProductionConfigValidator.checkAndWarn(false, false, "https://boraquebora.com.br", "user", "pass");
 
         assertThat(appender.list).anyMatch(event -> event.getFormattedMessage().contains("COOKIE_SECURE=false"));
     }
 
     @Test
     void foraDoDev_frontendOriginLocalhost_avisa() {
-        ProductionConfigValidator.checkAndWarn(false, true, "http://localhost:3000");
+        ProductionConfigValidator.checkAndWarn(false, true, "http://localhost:3000", "user", "pass");
 
         assertThat(appender.list).anyMatch(event -> event.getFormattedMessage().contains("FRONTEND_ORIGIN"));
     }
 
     @Test
+    void foraDoDev_credenciaisSmtpAusentes_avisa() {
+        ProductionConfigValidator.checkAndWarn(false, true, "https://boraquebora.com.br", "", "");
+
+        assertThat(appender.list).anyMatch(event -> event.getFormattedMessage().contains("BREVO_SMTP"));
+    }
+
+    @Test
     void foraDoDev_configCorreta_naoAvisa() {
-        ProductionConfigValidator.checkAndWarn(false, true, "https://boraquebora.com.br");
+        ProductionConfigValidator.checkAndWarn(false, true, "https://boraquebora.com.br", "user", "pass");
 
         assertThat(appender.list).isEmpty();
     }
