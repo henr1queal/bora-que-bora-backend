@@ -18,7 +18,12 @@ public class SecurityConfig {
         http
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
+                .authorizeHttpRequests(auth -> auth
+                        // /error é um forward interno do container (não um request novo) — o JwtAuthenticationFilter
+                        // não roda de novo nele (OncePerRequestFilter ignora dispatch de erro por padrão), então sem
+                        // isso qualquer exceção (400/404/409...) virava 403 aqui, mascarando o status real.
+                        .requestMatchers("/error").permitAll()
+                        .anyRequest().authenticated())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterAfter(purchaseRateLimitFilter, JwtAuthenticationFilter.class);
         return http.build();

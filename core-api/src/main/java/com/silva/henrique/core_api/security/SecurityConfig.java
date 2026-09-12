@@ -31,6 +31,10 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        // /error é um forward interno do container (não um request novo) — o JwtAuthenticationFilter
+                        // não roda de novo nele (OncePerRequestFilter ignora dispatch de erro por padrão), então sem
+                        // isso qualquer exceção (400/404/409...) virava 403 aqui, mascarando o status real.
+                        .requestMatchers("/error").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login", "/auth/refresh", "/auth/logout").permitAll()
                         // "/events/*" (um segmento só) cobre GET /events e GET /events/{id}; "/events/*/ticket-types"
                         // também é público de propósito (página pública do evento mostra os tipos de ingresso e
