@@ -90,6 +90,12 @@ public class Batch {
         }
     }
 
+    /** Reverte um esgotamento que não se confirmou (reserva que zerou o estoque falhou/expirou). */
+    public void reopen() {
+        this.status = BatchStatus.ACTIVE;
+        this.soldOutAt = null;
+    }
+
     @PrePersist
     void onCreate() {
         Instant now = Instant.now();

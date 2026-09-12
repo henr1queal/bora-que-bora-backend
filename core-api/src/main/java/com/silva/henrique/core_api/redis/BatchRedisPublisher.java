@@ -28,6 +28,18 @@ public class BatchRedisPublisher {
         redisTemplate.opsForValue().set(activeBatchKey(batch.getTicketTypeId()), batch.getId().toString());
     }
 
+    /**
+     * Reabertura de lote SOLD_OUT (reserva que zerou o estoque falhou/expirou, e nenhum lote
+     * seguinte assumiu). Não mexe em "available": quem devolve a unidade ao contador é o
+     * release_stock.lua do tickets-api — se esta chave fosse resetada aqui a partir do Postgres,
+     * a ordem de entrega entre os dois consumers do stream "order-failed" poderia fazer o contador
+     * ficar errado (SET aqui + INCRBY depois = estoque duplicado).
+     */
+    public void republishActiveBatchPointer(Batch batch) {
+        redisTemplate.opsForValue().set(priceKey(batch.getId()), batch.getPrice().toPlainString());
+        redisTemplate.opsForValue().set(activeBatchKey(batch.getTicketTypeId()), batch.getId().toString());
+    }
+
     public void retireBatch(UUID batchId) {
         redisTemplate.delete(availableKey(batchId));
         redisTemplate.delete(priceKey(batchId));

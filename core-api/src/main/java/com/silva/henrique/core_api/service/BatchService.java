@@ -9,6 +9,8 @@ import com.silva.henrique.core_api.domain.tickettype.TicketType;
 import com.silva.henrique.core_api.redis.BatchRedisPublisher;
 import com.silva.henrique.core_api.web.dto.BatchInput;
 import com.silva.henrique.core_api.web.dto.BatchOutput;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -23,6 +25,8 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 
 @Service
 public class BatchService {
+
+    private static final Logger log = LoggerFactory.getLogger(BatchService.class);
 
     private final BatchRepository batchRepository;
     private final TicketTypeService ticketTypeService;
@@ -145,6 +149,36 @@ public class BatchService {
         } else {
             batchRedisPublisher.clearActiveBatch(current.getTicketTypeId(), current.getId());
         }
+    }
+
+    /**
+     * Contraparte do rollover automático por esgotamento: se a reserva que consumiu a última unidade
+     * falhar/expirar depois do lote já ter virado SOLD_OUT, a venda não aconteceu de verdade — o lote
+     * deveria voltar a ficar disponível.
+     * Só reabre se (a) o lote ainda está SOLD_OUT (idempotente — redelivery ou lote fechado por outro
+     * motivo não mexe em nada) e (b) nenhum lote seguinte já assumiu como ACTIVE nesse meio tempo; nesse
+     * segundo caso só loga, porque reabrir criaria dois lotes ACTIVE com preços possivelmente diferentes
+     * ao mesmo tempo — situação que o sistema não foi desenhado pra lidar e que exige decisão manual.
+     */
+    @Transactional
+    public void reopenIfSoldOutAndNoNewerActive(UUID batchId) {
+        Batch batch = batchRepository.findByIdForUpdate(batchId).orElseThrow();
+        if (batch.getStatus() != BatchStatus.SOLD_OUT) {
+            return;
+        }
+
+        boolean hasNewerActive = batchRepository
+                .findFirstByTicketTypeIdAndStatusOrderBySequenceAsc(batch.getTicketTypeId(), BatchStatus.ACTIVE)
+                .isPresent();
+        if (hasNewerActive) {
+            log.warn("Lote {} esgotou mas a reserva que zerou o estoque falhou; já existe outro lote ACTIVE "
+                    + "para o tipo de ingresso {} — não reabrindo automaticamente, avalie manualmente.",
+                    batchId, batch.getTicketTypeId());
+            return;
+        }
+
+        batch.reopen();
+        batchRedisPublisher.republishActiveBatchPointer(batch);
     }
 
     public List<Batch> findActiveEndingBefore(Instant instant) {
