@@ -22,6 +22,10 @@ public class AsaasWebhookController {
 
     public AsaasWebhookController(AsaasWebhookService webhookService,
                                    @Value("${asaas.webhook-auth-token}") String expectedToken) {
+        if (expectedToken == null || expectedToken.isBlank()) {
+            throw new IllegalStateException(
+                    "ASAAS_WEBHOOK_AUTH_TOKEN não configurado — defina a variável de ambiente antes de subir a aplicação.");
+        }
         this.webhookService = webhookService;
         this.expectedToken = expectedToken.getBytes(StandardCharsets.UTF_8);
     }

@@ -11,20 +11,23 @@ O sistema é dividido em três módulos Spring Boot independentes (cada um com s
                     │  nginx   │  (load balancer, --scale friendly)
                     └────┬─────┘
                          │
-                    ┌────▼─────┐        ┌──────────┐
-                    │tickets-api│───────▶│  Kafka   │
-                    │(hot path) │        └────┬─────┘
-                    └────┬─────┘             │
-                         │              ┌─────▼──────────┐
-                    ┌────▼─────┐        │ worker-bookings │
-                    │  Redis   │◀───────│  (consumer)     │
-                    └────▲─────┘        └─────┬──────────┘
-                         │                    │
-                    ┌────┴─────┐         ┌────▼─────┐
-                    │ core-api │────────▶│ Postgres │
-                    │ (gestão) │         │ (shard-1)│
-                    └──────────┘         └──────────┘
+                    ┌────▼──────┐                ┌─────────────────┐
+                    │tickets-api│◀──────────────▶│ worker-bookings │
+                    │(hot path) │  Redis Streams  │  (consumer)     │
+                    └────┬──────┘                └─────┬───────────┘
+                         │                              │
+                    ┌────▼─────┐                  ┌─────▼─────┐
+                    │  Redis   │◀── Redis Streams ─│ Postgres  │
+                    │ (estoque)│      ▲            │ (shard-1) │
+                    └────▲─────┘      │            └───────────┘
+                         │            │
+                    ┌────┴─────┐──────┘
+                    │ core-api │
+                    │ (gestão) │
+                    └──────────┘
 ```
+
+Mensageria assíncrona entre os três módulos é via **Redis Streams** (migrado de Kafka na Fase 4 — mais simples de operar em 2 VPS sem equipe de operação dedicada, dado o volume/padrão de uso real: filas ponto-a-ponto, sem necessidade de replay/particionamento).
 
 ### `core-api` (porta 8081)
 
@@ -33,25 +36,24 @@ Sistema de registro da plataforma: autenticação (JWT), empresas (produtoras), 
 - **Autenticação**: um único cadastro de `User` (sem conta separada para "produtora") — qualquer usuário pode comprar ingressos e também pode criar uma empresa (máximo 1 por usuário) para publicar eventos. Autorização é feita por comparação de ownership (`companyId`), não por papéis/roles.
 - **JWT**: access token curto (15 min, configurável) + refresh token opaco guardado no Redis (hash SHA-256, rotacionado a cada uso — uso duplicado de um refresh token já rotacionado é sinal de token roubado). O `companyId` do usuário vai como claim no access token, evitando uma consulta extra no client pra saber "qual é minha empresa".
 - **Descrição de evento**: HTML sanitizado no servidor, na escrita, com allowlist (OWASP Java HTML Sanitizer) — nunca confia no HTML vindo do client.
-- **Lotes (`Batch`)**: viram automaticamente por esgotamento (evento Kafka vindo do `tickets-api`) ou por data (`@Scheduled`), ou manualmente via endpoint. Toda virada publica o preço/estoque do novo lote ativo no Redis — é o `core-api` quem escreve nesse espelho, o `tickets-api` só lê.
+- **Lotes (`Batch`)**: viram automaticamente por esgotamento (evento `batch-sold-out` vindo do `tickets-api` via Redis Streams) ou por data (`@Scheduled`), ou manualmente via endpoint. Toda virada publica o preço/estoque do novo lote ativo no Redis — é o `core-api` quem escreve nesse espelho, o `tickets-api` só lê.
 - IDs são UUIDv7 (ordenável por tempo, melhor localidade de índice no Postgres que UUIDv4 aleatório).
 
 ### `tickets-api` (hot path)
 
-Propositalmente **sem JPA/Postgres** — fica leve para escalar em N réplicas atrás do nginx sob pico de vendas. Reserva ingressos por `ticketTypeId` + quantidade (não por assento nomeado), decrementando o estoque atomicamente via script Lua no Redis (evita overselling sob concorrência sem precisar de round-trip de transação). Publica o checkout confirmado no Kafka para o `worker-bookings` processar de forma assíncrona.
+Propositalmente **sem JPA/Postgres** — fica leve para escalar em N réplicas atrás do nginx sob pico de vendas. Reserva ingressos por `ticketTypeId` + quantidade (não por assento nomeado), decrementando o estoque atomicamente via script Lua no Redis (evita overselling sob concorrência sem precisar de round-trip de transação). Publica o checkout confirmado no Redis Stream `stream:tickets-checkout` para o `worker-bookings` processar de forma assíncrona; consome de volta `stream:order-failed` pra devolver estoque quando um pedido não vira venda.
 
 Reservas ("holds") expiram em 5 minutos; um sweeper (`@Scheduled`) devolve o estoque de reservas não finalizadas.
 
 ### `worker-bookings` (consumer)
 
-Consome o checkout do Kafka, resolve o preço autoritativo em Postgres (nunca confia em preço vindo da fila), calcula a taxa de conveniência, cobra (via `PaymentGateway` — hoje um mock, interface pronta para plugar um gateway real com split de pagamento) e persiste o `Order`. Também consome eventos de cancelamento e processa estorno em massa.
+Consome o checkout via Redis Stream, resolve o preço autoritativo em Postgres (nunca confia em preço vindo da fila), calcula a taxa de conveniência, cobra (via `PaymentGateway` — mock ou Asaas real, com split de pagamento) e persiste o `Order`. Também consome eventos de cancelamento e processa estorno em massa. Tem uma rede de segurança (`PendingOrderExpirationJob`) que expira pedidos travados em `PENDING` caso o webhook da Asaas nunca chegue.
 
 ### Infra (`docker-compose.yml`)
 
 - **nginx**: load balancer só na frente do `tickets-api` (hot path). `core-api` e `worker-bookings` não precisam de `--scale`.
 - **postgres-shard-1**: única instância usada hoje. `postgres-shard-2` existe no compose mas está dormente — sharding é decisão deliberadamente adiada até haver volume real que justifique.
-- **redis**: locks de reserva, refresh tokens, espelho de preço/estoque do lote ativo.
-- **kafka**: broker único (KRaft), tópicos `tickets-checkout`, `batch-sold-out`, `event-cancelled`.
+- **redis**: locks de reserva, refresh tokens, espelho de preço/estoque do lote ativo, e **Redis Streams** (mensageria assíncrona entre os 3 módulos — `stream:tickets-checkout`, `stream:batch-sold-out`, `stream:order-paid`, `stream:order-refund-requested`, `stream:event-cancelled`, `stream:order-failed`). Kafka foi removido na Fase 4: o padrão de uso real (filas ponto-a-ponto, sem necessidade de replay/particionamento) não justificava o custo operacional de rodar um broker Kafka em 2 VPS modestas sem equipe de operação dedicada.
 
 `core-api` e `worker-bookings` compartilham a mesma instância física de Postgres mas cada um só migra (Flyway) e escreve nas tabelas que possui — cada um usa uma tabela de histórico de migration própria (`spring.flyway.table`), já que dividem o mesmo schema `public`.
 
@@ -62,17 +64,17 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-Isso sobe a stack inteira: `nginx`, `core-api` (`localhost:8081`), `tickets-api` (via nginx, `localhost/tickets/*`), `worker-bookings`, Postgres, Redis e Kafka. Nada em `.env` é obrigatório pro fluxo básico — o gateway de pagamento fica em modo `mock` por padrão.
+Isso sobe a stack inteira: `nginx`, `core-api` (`localhost:8081`), `tickets-api` (via nginx, `localhost/tickets/*`), `worker-bookings`, Postgres e Redis (mensageria + estoque). O gateway de pagamento fica em modo `mock` por padrão — não depende de nada externo. As únicas variáveis realmente obrigatórias são `JWT_SECRET` e `ASAAS_WEBHOOK_AUTH_TOKEN` (gere com `openssl rand -base64 48` e `openssl rand -hex 32`, respectivamente): sem elas, `core-api`, `tickets-api` e `worker-bookings` recusam subir (fail-fast, sem fallback fraco).
 
 Em profile `dev` (default do compose), o `core-api` roda um seeder na subida: se ainda não existir, cria um usuário produtor (`demo@boraquebora.dev` / `Demo1234!`) com empresa e um evento já publicado (com ingresso e lote ativo) — pronto pra testar sem precisar montar dado nenhum na mão.
 
 Preferir rodar os módulos Spring Boot direto na IDE (mais rápido pra debugar)? Suba só a infra:
 
 ```bash
-docker compose up -d postgres-shard-1 redis kafka
+docker compose up -d postgres-shard-1 redis
 ```
 
-Cada módulo tem defaults em `application.properties` que apontam para `localhost` nas portas expostas pelo compose (Postgres em `5431`, Redis em `6379`, Kafka em `9094`/`9092`). Não precisa configurar nada extra na IDE além da JDK 21.
+Cada módulo tem defaults em `application.properties` que apontam para `localhost` nas portas expostas pelo compose (Postgres em `5431`, Redis em `6379`). Além da JDK 21, a IDE/shell precisa ter as mesmas variáveis obrigatórias do `.env` exportadas no ambiente — sem elas, o módulo recusa subir (mesmo fail-fast do compose): `JWT_SECRET` e `REDIS_PASSWORD` (core-api, tickets-api), `POSTGRES_USER`/`POSTGRES_PASSWORD` (core-api, worker-bookings), `ASAAS_WEBHOOK_AUTH_TOKEN` (worker-bookings).
 
 O frontend (Next.js) fica num repositório separado, `bora-que-bora` — veja o README de lá.
 
@@ -92,14 +94,14 @@ A URL do ngrok muda a cada restart do container (plano free) — repita os passo
 1. `POST /auth/register` ou `/auth/login` no `core-api` → cookie de sessão.
 2. `POST /companies`, `POST /events`, `POST /events/{eventId}/ticket-types`, `POST /ticket-types/{id}/batches`, `POST /events/{id}/publish` → monta o catálogo. Tipo de ingresso e lote só podem ser criados/editados enquanto o evento está em rascunho; publicar exige que já exista ao menos um tipo de ingresso com um lote. O primeiro lote de uma série já nasce `ACTIVE` e publica preço/estoque no Redis.
 3. `POST /tickets/booking` no `tickets-api` (via nginx) → reserva atômica, retorna `reservationId`.
-4. `POST /tickets/checkout` → publica no Kafka, `worker-bookings` persiste o `Order` de forma assíncrona.
+4. `POST /tickets/checkout` → publica no Redis Stream `stream:tickets-checkout`, `worker-bookings` persiste o `Order` de forma assíncrona.
 5. `GET /orders/me` no `core-api` → pedidos do usuário (lê a tabela que o `worker-bookings` escreve).
 
 ## Variáveis de ambiente relevantes
 
 | Variável | Módulo | Default | Descrição |
 |---|---|---|---|
-| `JWT_SECRET` | core-api | (dev only) | Segredo HS256 — **sobrescrever em produção**, mínimo 32 bytes |
+| `JWT_SECRET` | core-api, tickets-api | **obrigatório** | Segredo HS256 (mesmo valor nos dois serviços — tickets-api valida o JWT emitido pelo core-api) — mínimo 32 bytes. Sem fallback: a aplicação recusa subir se não estiver definido |
 | `JWT_ACCESS_EXPIRATION_MINUTES` | core-api | 15 | Validade do access token |
 | `JWT_REFRESH_EXPIRATION_DAYS` | core-api | 30 | Validade do refresh token |
 | `FRONTEND_ORIGIN` | core-api, worker-bookings | `http://localhost:3000` | Origin liberado no CORS (com cookie) e destino do redirect pós-checkout |
@@ -110,16 +112,20 @@ A URL do ngrok muda a cada restart do container (plano free) — repita os passo
 | `ASAAS_API_KEY` | worker-bookings | (vazio) | `access_token` da conta principal Asaas — **obrigatório em produção** |
 | `ASAAS_PUBLIC_URL` | worker-bookings | (vazio) | URL pública (https) do túnel do webhook — só p/ `PAYMENT_GATEWAY=asaas` (ver "Testando pagamentos reais") |
 | `NGROK_AUTHTOKEN` | serviço `ngrok` | (vazio) | authtoken de https://dashboard.ngrok.com — só p/ testar pagamento real localmente |
-| `ASAAS_WEBHOOK_AUTH_TOKEN` | worker-bookings | (dev only) | token que a Asaas devolve no header `asaas-access-token` em cada webhook — **sobrescrever em produção**, e registrar o mesmo valor ao criar o webhook na Asaas (`POST /v3/webhooks`) |
+| `ASAAS_WEBHOOK_AUTH_TOKEN` | worker-bookings | **obrigatório** | token que a Asaas devolve no header `asaas-access-token` em cada webhook — registrar o mesmo valor ao criar o webhook na Asaas (`POST /v3/webhooks`). Sem fallback: a aplicação recusa subir se não estiver definido |
 | `OCI_S3_*` | core-api | (vazio) | credenciais da Oracle Object Storage (upload de imagem de capa do evento) — vazio desabilita o upload (503) sem quebrar o resto |
 | `RESERVATION_HOLD_MINUTES` | tickets-api | 5 | Janela de uma reserva antes de expirar |
+| `ORDER_PENDING_TIMEOUT_MINUTES` | worker-bookings | 60 | Rede de segurança: força FAILED (e libera estoque) num pedido travado em PENDING além desse tempo, caso o webhook `CHECKOUT_EXPIRED` da Asaas nunca chegue |
+| `ORDER_PENDING_CHECK_INTERVAL_MS` | worker-bookings | 300000 (5 min) | De quanto em quanto tempo o job acima varre pedidos travados |
+| `STOCK_RECONCILIATION_INTERVAL_MS` | core-api | 600000 (10 min) | De quanto em quanto tempo o job compara Redis×Postgres e loga discrepância (só visibilidade, não corrige sozinho) |
 | `POSTGRES_HOST` / `POSTGRES_PORT` | core-api, worker-bookings | localhost / 5431 | Dentro do compose: `postgres-shard-1` / `5432` |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` | core-api, worker-bookings, postgres-shard-1 | **obrigatório** | Credenciais do Postgres — gere a senha com `openssl rand -hex 20`. Sem fallback: recusa subir sem elas |
 | `REDIS_HOST` | core-api, tickets-api | localhost | Dentro do compose: `redis` |
-| `KAFKA_BOOTSTRAP_SERVERS` | todos | localhost:9094 | Dentro do compose: `kafka:9092` |
+| `REDIS_PASSWORD` | core-api, tickets-api, worker-bookings, redis | **obrigatório** | Senha do Redis (`requirepass`) — gere com `openssl rand -hex 20`. Sem fallback: recusa subir sem ela. Também usado pela mensageria via Redis Streams |
 
 ## Limitações conhecidas (trade-offs deliberados do MVP)
 
 - **Sharding**: só `postgres-shard-1` está em uso. Lógica de roteamento por shard não foi implementada — seria abstração prematura sem volume real que a justifique.
-- **Gateway de pagamento**: `PaymentGateway` (`worker-bookings`) tem duas implementações — `MockPaymentGateway` (default, `payment.gateway=mock`) e `AsaasPaymentGateway` (real, `payment.gateway=asaas` — já testado de ponta a ponta contra o sandbox, split incluso). Split de pagamento via Asaas: a produtora cria a própria conta Asaas por fora e só cola o `walletId` dela (`POST /companies/{id}/payment-account`, no `core-api`) — a plataforma nunca cria subconta em nome dela (isso exigiria a conta principal ser CNPJ; o `walletId` colado ainda não é validado como real, fica pra depois). Publicar um evento (`POST /events/{id}/publish`) exige que a empresa já tenha um `walletId` vinculado. No checkout (`POST /tickets/checkout`), o comprador manda nome/e-mail/CPF/telefone/endereço em vez de dado de cartão — o `worker-bookings` cria um Checkout hospedado na Asaas (`POST /v3/checkouts`, com `splits`) e o comprador paga direto lá, fora do nosso sistema. O pedido nasce `PENDING` com um `paymentUrl`; só vira `PAID` (e só aí o estoque é decrementado) quando o webhook `POST /webhooks/asaas` confirma — autenticado por token (`ASAAS_WEBHOOK_AUTH_TOKEN`) e idempotente (update condicional, reentrega de webhook não duplica efeito). Ver seção "Testando pagamentos reais" acima pra expor o webhook publicamente via ngrok. Resolver o ID do *payment* pro estorno funcionar por completo ainda não foi implementado (fica pra quando formos mexer no fluxo de cancelamento/estorno de verdade) — **conhecido atualmente com bug: estorno falha ao cancelar evento**.
+- **Gateway de pagamento**: `PaymentGateway` (`worker-bookings`) tem duas implementações — `MockPaymentGateway` (default, `payment.gateway=mock`) e `AsaasPaymentGateway` (real, `payment.gateway=asaas` — já testado de ponta a ponta contra o sandbox, split incluso). Split de pagamento via Asaas: a produtora cria a própria conta Asaas por fora e só cola o `walletId` dela (`POST /companies/{id}/payment-account`, no `core-api`) — a plataforma nunca cria subconta em nome dela (isso exigiria a conta principal ser CNPJ; o `walletId` colado ainda não é validado como real, fica pra depois). Publicar um evento (`POST /events/{id}/publish`) exige que a empresa já tenha um `walletId` vinculado. No checkout (`POST /tickets/checkout`), o comprador manda nome/e-mail/CPF/telefone/endereço em vez de dado de cartão — o `worker-bookings` cria um Checkout hospedado na Asaas (`POST /v3/checkouts`, com `splits`) e o comprador paga direto lá, fora do nosso sistema. O pedido nasce `PENDING` com um `paymentUrl`; só vira `PAID` (e só aí o estoque é decrementado) quando o webhook `POST /webhooks/asaas` confirma — autenticado por token (`ASAAS_WEBHOOK_AUTH_TOKEN`) e idempotente (update condicional, reentrega de webhook não duplica efeito). Ver seção "Testando pagamentos reais" acima pra expor o webhook publicamente via ngrok. `RefundService` resolve o ID do *payment* sob demanda na hora do estorno (`resolvePaymentReference`). Cancelamento de evento (`event-cancelled`) trata `PENDING` e `PAID` de forma diferente: pedido `PENDING` nunca foi cobrado, então só vira `CANCELLED` direto (sem chamar a Asaas) e libera o estoque; só pedido `PAID` passa pelo estorno de verdade. Confirmado no sandbox (achado 9.1 do `AUDITORIA.md`): a Asaas reverte o split automaticamente num estorno total, debitando de volta o saldo do organizador — por isso `AsaasPaymentGateway.refund()` não precisa mandar `splitRefunds` explícito.
 - **Consistência Postgres↔Redis do estoque**: durante a janela em que um lote está `ACTIVE`, a verdade "quente" do estoque é o Redis; o Postgres só reflete o estoque real quando o `worker-bookings` confirma um pedido pago.
 - **nginx** só está configurado para o `tickets-api`. Colocar o `core-api` atrás do mesmo domínio público é trabalho isolado, futuro.

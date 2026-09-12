@@ -49,6 +49,9 @@ class AsaasWebhookServiceTest {
     @Mock
     private OrderPaidProducer orderPaidProducer;
 
+    @Mock
+    private OrderFailedProducer orderFailedProducer;
+
     @InjectMocks
     private AsaasWebhookService webhookService;
 
@@ -112,12 +115,27 @@ class AsaasWebhookServiceTest {
     }
 
     @Test
-    void checkoutCanceled_marcaFailedSeAindaPendente() {
+    void checkoutCanceled_marcaFailedSeAindaPendente_eLiberaEstoque() {
+        UUID batchId = UUID.randomUUID();
+        Order order = pendingOrder(batchId);
         when(orderRepository.markFailedIfPending("checkout-456")).thenReturn(1);
+        when(orderRepository.findByAsaasCheckoutId("checkout-456")).thenReturn(Optional.of(order));
 
         webhookService.process(new AsaasWebhookEventDTO("evt_4", "CHECKOUT_CANCELED",
                 new AsaasWebhookEventDTO.Checkout("checkout-456", "CANCELED")));
 
         verify(orderRepository).markFailedIfPending("checkout-456");
+        verify(orderFailedProducer).publish(order.getId(), batchId, order.getQuantity());
+    }
+
+    @Test
+    void checkoutCanceled_reentregaDeWebhookJaProcessado_naoLiberaEstoqueDeNovo() {
+        when(orderRepository.markFailedIfPending("checkout-456")).thenReturn(0);
+
+        webhookService.process(new AsaasWebhookEventDTO("evt_5", "CHECKOUT_CANCELED",
+                new AsaasWebhookEventDTO.Checkout("checkout-456", "CANCELED")));
+
+        verify(orderRepository, never()).findByAsaasCheckoutId(anyString());
+        verify(orderFailedProducer, never()).publish(any(), any(), anyInt());
     }
 }

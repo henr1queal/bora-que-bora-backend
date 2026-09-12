@@ -23,16 +23,19 @@ public class AsaasWebhookService {
     private final UserRepository userRepository;
     private final EmailService emailService;
     private final OrderPaidProducer orderPaidProducer;
+    private final OrderFailedProducer orderFailedProducer;
 
     public AsaasWebhookService(OrderRepository orderRepository, BatchStockRepository batchStockRepository,
                                 PaymentGateway paymentGateway, UserRepository userRepository,
-                                EmailService emailService, OrderPaidProducer orderPaidProducer) {
+                                EmailService emailService, OrderPaidProducer orderPaidProducer,
+                                OrderFailedProducer orderFailedProducer) {
         this.orderRepository = orderRepository;
         this.batchStockRepository = batchStockRepository;
         this.paymentGateway = paymentGateway;
         this.userRepository = userRepository;
         this.emailService = emailService;
         this.orderPaidProducer = orderPaidProducer;
+        this.orderFailedProducer = orderFailedProducer;
     }
 
     @Transactional
@@ -80,5 +83,8 @@ public class AsaasWebhookService {
             return;
         }
         log.info("Pedido marcado como FAILED (checkout {}, evento {}).", checkoutId, eventId);
+
+        Order order = orderRepository.findByAsaasCheckoutId(checkoutId).orElseThrow();
+        orderFailedProducer.publish(order.getId(), order.getBatchId(), order.getQuantity());
     }
 }

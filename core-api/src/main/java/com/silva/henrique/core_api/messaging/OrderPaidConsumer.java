@@ -5,14 +5,17 @@ import com.silva.henrique.core_api.domain.order.OrderRepository;
 import com.silva.henrique.core_api.service.TicketService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.UUID;
 
+/** Migrado de Kafka pra Redis Streams na Fase 4 — assinado por stream.StreamSubscriptions. */
 @Component
 public class OrderPaidConsumer {
+
+    public static final String STREAM = "stream:order-paid";
+    public static final String GROUP = "core-api-order-paid";
 
     private static final Logger log = LoggerFactory.getLogger(OrderPaidConsumer.class);
 
@@ -26,7 +29,6 @@ public class OrderPaidConsumer {
         this.ticketService = ticketService;
     }
 
-    @KafkaListener(topics = "order-paid", groupId = "core-api-order-paid")
     public void onOrderPaid(String jsonMessage) {
         OrderPaidMessage message = objectMapper.readValue(jsonMessage, OrderPaidMessage.class);
         UUID orderId = UUID.fromString(message.orderId());

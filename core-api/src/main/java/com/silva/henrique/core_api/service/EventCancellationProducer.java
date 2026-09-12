@@ -1,27 +1,28 @@
 package com.silva.henrique.core_api.service;
 
-import org.springframework.kafka.core.KafkaTemplate;
+import com.silva.henrique.core_api.stream.RedisStreamProducer;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.Map;
 import java.util.UUID;
 
+/** Migrado de Kafka pra Redis Streams na Fase 4. */
 @Service
 public class EventCancellationProducer {
 
-    private static final String TOPIC = "event-cancelled";
+    private static final String STREAM = "stream:event-cancelled";
 
-    private final KafkaTemplate<String, String> kafkaTemplate;
+    private final RedisStreamProducer streamProducer;
     private final ObjectMapper objectMapper;
 
-    public EventCancellationProducer(KafkaTemplate<String, String> kafkaTemplate, ObjectMapper objectMapper) {
-        this.kafkaTemplate = kafkaTemplate;
+    public EventCancellationProducer(RedisStreamProducer streamProducer, ObjectMapper objectMapper) {
+        this.streamProducer = streamProducer;
         this.objectMapper = objectMapper;
     }
 
     public void publish(UUID eventId) {
         String payloadJson = objectMapper.writeValueAsString(Map.of("eventId", eventId.toString()));
-        kafkaTemplate.send(TOPIC, eventId.toString(), payloadJson);
+        streamProducer.publish(STREAM, payloadJson);
     }
 }

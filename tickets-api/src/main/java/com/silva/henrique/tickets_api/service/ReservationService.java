@@ -27,23 +27,26 @@ public class ReservationService {
     private final StringRedisTemplate redisTemplate;
     private final RedisScript<List> reserveScript;
     private final RedisScript<Long> releaseExpiredReservationScript;
+    private final RedisScript<Long> releaseStockScript;
     private final CheckoutProducer checkoutProducer;
     private final long holdMinutes;
 
     public ReservationService(StringRedisTemplate redisTemplate,
                                RedisScript<List> reserveScript,
                                RedisScript<Long> releaseExpiredReservationScript,
+                               RedisScript<Long> releaseStockScript,
                                CheckoutProducer checkoutProducer,
                                @Value("${reservation.hold-minutes}") long holdMinutes) {
         this.redisTemplate = redisTemplate;
         this.reserveScript = reserveScript;
         this.releaseExpiredReservationScript = releaseExpiredReservationScript;
+        this.releaseStockScript = releaseStockScript;
         this.checkoutProducer = checkoutProducer;
         this.holdMinutes = holdMinutes;
     }
 
     @SuppressWarnings("unchecked")
-    public ReservationResponseDTO reserve(ReservationRequestDTO request) {
+    public ReservationResponseDTO reserve(ReservationRequestDTO request, UUID userId) {
         String activeBatchKey = "ticketType:" + request.ticketTypeId() + ":activeBatch";
 
         List<String> result = redisTemplate.execute(reserveScript, List.of(activeBatchKey),
@@ -74,7 +77,7 @@ public class ReservationService {
         hold.put("ticketTypeId", request.ticketTypeId());
         hold.put("eventId", request.eventId());
         hold.put("quantity", String.valueOf(request.quantity()));
-        hold.put("userId", request.userId());
+        hold.put("userId", userId.toString());
         hold.put("expiresAt", String.valueOf(expiresAt.toEpochMilli()));
         hold.put("status", "HELD");
 
@@ -87,7 +90,7 @@ public class ReservationService {
         return new ReservationResponseDTO(reservationId, batchId, request.quantity(), expiresAt);
     }
 
-    public void checkout(CheckoutRequestDTO request) {
+    public void checkout(CheckoutRequestDTO request, UUID userId) {
         String key = RESERVATION_KEY_PREFIX + request.reservationId();
         Map<Object, Object> hold = redisTemplate.opsForHash().entries(key);
 
@@ -95,7 +98,7 @@ public class ReservationService {
             throw new ResponseStatusException(HttpStatus.GONE, "Reserva expirada ou inexistente.");
         }
 
-        if (!request.userId().equals(hold.get("userId"))) {
+        if (!userId.toString().equals(hold.get("userId"))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Esta reserva não pertence a este usuário.");
         }
 
@@ -105,7 +108,7 @@ public class ReservationService {
                 (String) hold.get("ticketTypeId"),
                 (String) hold.get("batchId"),
                 Integer.valueOf((String) hold.get("quantity")),
-                request.userId(),
+                userId.toString(),
                 request.buyerName(),
                 request.buyerEmail(),
                 request.buyerCpfCnpj(),
@@ -117,13 +120,26 @@ public class ReservationService {
 
         checkoutProducer.sendOrderToQueue((String) hold.get("eventId"), message);
 
-        // só apaga o hold depois do ack do Kafka — se o publish falhasse, o hold ficaria e o sweeper devolveria o estoque
+        // só apaga o hold depois do publish confirmado no stream — se falhasse, o hold ficaria e o sweeper devolveria o estoque
         redisTemplate.delete(key);
     }
 
     /** Usado pelo sweeper — libera o estoque de um hold expirado. Idempotente/atômico via Lua. */
     public boolean releaseIfExpired(String reservationKey) {
         Long released = redisTemplate.execute(releaseExpiredReservationScript, List.of(reservationKey));
+        return released != null && released == 1L;
+    }
+
+    /**
+     * Devolve ao Redis o estoque de um pedido que não resultou em venda (pagamento falhou/expirou, ou
+     * evento cancelado com o pedido ainda PENDING) — chamado pelo StockReleaseConsumer, depois que o
+     * checkout já apagou o hold original. Idempotente por orderId: reentrega do Kafka não libera duas vezes.
+     */
+    public boolean releaseStock(String orderId, String batchId, int quantity) {
+        String availableKey = "batch:" + batchId + ":available";
+        String releasedMarkerKey = "order:" + orderId + ":stockReleased";
+        Long released = redisTemplate.execute(releaseStockScript, List.of(availableKey, releasedMarkerKey),
+                String.valueOf(quantity));
         return released != null && released == 1L;
     }
 }

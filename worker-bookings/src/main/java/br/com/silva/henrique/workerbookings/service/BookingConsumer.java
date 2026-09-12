@@ -13,7 +13,6 @@ import br.com.silva.henrique.workerbookings.records.CheckoutMessageDTO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -22,8 +21,16 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.UUID;
 
+/**
+ * Migrado de Kafka pra Redis Streams na Fase 4 — assinado por stream.StreamSubscriptions.
+ * Não se auto-assina via @PostConstruct: isso capturaria "this" antes do proxy de @Transactional
+ * existir (o método abaixo depende dele) e a transação seria ignorada silenciosamente.
+ */
 @Service
 public class BookingConsumer {
+
+    public static final String STREAM = "stream:tickets-checkout";
+    public static final String GROUP = "booking-group-1";
 
     private static final Logger log = LoggerFactory.getLogger(BookingConsumer.class);
 
@@ -33,11 +40,13 @@ public class BookingConsumer {
     private final EventCompanyRepository eventCompanyRepository;
     private final CompanyWalletRepository companyWalletRepository;
     private final PaymentGateway paymentGateway;
+    private final OrderFailedProducer orderFailedProducer;
     private final BigDecimal serviceFeePercentage;
 
     public BookingConsumer(ObjectMapper objectMapper, OrderRepository orderRepository,
                             BatchStockRepository batchStockRepository, EventCompanyRepository eventCompanyRepository,
                             CompanyWalletRepository companyWalletRepository, PaymentGateway paymentGateway,
+                            OrderFailedProducer orderFailedProducer,
                             @Value("${pricing.service-fee-percentage}") BigDecimal serviceFeePercentage) {
         this.objectMapper = objectMapper;
         this.orderRepository = orderRepository;
@@ -45,17 +54,17 @@ public class BookingConsumer {
         this.eventCompanyRepository = eventCompanyRepository;
         this.companyWalletRepository = companyWalletRepository;
         this.paymentGateway = paymentGateway;
+        this.orderFailedProducer = orderFailedProducer;
         this.serviceFeePercentage = serviceFeePercentage;
     }
 
-    @KafkaListener(topics = "tickets-checkout", groupId = "booking-group-1")
     @Transactional
     public void consumeMessage(String jsonMessage) {
         CheckoutMessageDTO message = objectMapper.readValue(jsonMessage, CheckoutMessageDTO.class);
         UUID reservationId = UUID.fromString(message.orderRequestId());
 
         if (orderRepository.findBySourceReservationId(reservationId).isPresent()) {
-            log.info("Pedido para reserva {} já processado — ignorando redelivery do Kafka.", reservationId);
+            log.info("Pedido para reserva {} já processado — ignorando reentrega.", reservationId);
             return;
         }
 
@@ -74,21 +83,41 @@ public class BookingConsumer {
         if (producerWalletId == null) {
             log.error("Evento {} sem walletId de pagamento vinculado — pedido da reserva {} não pode ser cobrado.",
                     eventId, reservationId);
-            newOrder = new Order(reservationId, eventId, UUID.fromString(message.ticketTypeId()), batchId,
-                    UUID.fromString(message.userId()), message.quantity(), batch.getPrice(), subtotal, serviceFee,
-                    total, "FAILED", null, null, message.buyerCpfCnpj());
+            newOrder = failedOrder(reservationId, eventId, batchId, message, batch.getPrice(), subtotal, serviceFee, total);
         } else {
             BuyerData buyer = new BuyerData(message.buyerName(), message.buyerEmail(), message.buyerCpfCnpj(),
                     message.buyerPhone(), message.buyerAddress(), message.buyerAddressNumber(),
                     message.buyerPostalCode(), message.buyerProvince());
-            CheckoutSession session = paymentGateway.createCheckout(UUID.randomUUID(), total, subtotal, producerWalletId, buyer);
-            newOrder = new Order(reservationId, eventId, UUID.fromString(message.ticketTypeId()), batchId,
-                    UUID.fromString(message.userId()), message.quantity(), batch.getPrice(), subtotal, serviceFee,
-                    total, "PENDING", session.checkoutId(), session.paymentUrl(), message.buyerCpfCnpj());
+            try {
+                CheckoutSession session = paymentGateway.createCheckout(UUID.randomUUID(), total, subtotal, producerWalletId, buyer);
+                newOrder = new Order(reservationId, eventId, UUID.fromString(message.ticketTypeId()), batchId,
+                        UUID.fromString(message.userId()), message.quantity(), batch.getPrice(), subtotal, serviceFee,
+                        total, "PENDING", session.checkoutId(), session.paymentUrl(), message.buyerCpfCnpj());
+            } catch (RuntimeException ex) {
+                log.error("Falha ao criar checkout na Asaas para a reserva {} (evento {}, lote {}, quantidade {}): {}",
+                        reservationId, eventId, batchId, message.quantity(), ex.getMessage(), ex);
+                newOrder = failedOrder(reservationId, eventId, batchId, message, batch.getPrice(), subtotal, serviceFee, total);
+            }
         }
 
         orderRepository.save(newOrder);
         log.info("Pedido {} criado com status {} (reserva {}).", newOrder.getId(), newOrder.getStatus(), reservationId);
+
+        if ("FAILED".equals(newOrder.getStatus())) {
+            orderFailedProducer.publish(newOrder.getId(), batchId, message.quantity());
+        }
+    }
+
+    /**
+     * Pedido sem cobrança gerada (sem walletId vinculado, ou falha ao criar o checkout na Asaas) — nasce
+     * FAILED, sem checkoutId/paymentUrl, para ficar visível pro comprador em vez de a mensagem Kafka
+     * simplesmente ser descartada depois das retentativas.
+     */
+    private Order failedOrder(UUID reservationId, UUID eventId, UUID batchId, CheckoutMessageDTO message,
+                               BigDecimal unitPrice, BigDecimal subtotal, BigDecimal serviceFee, BigDecimal total) {
+        return new Order(reservationId, eventId, UUID.fromString(message.ticketTypeId()), batchId,
+                UUID.fromString(message.userId()), message.quantity(), unitPrice, subtotal, serviceFee,
+                total, "FAILED", null, null, message.buyerCpfCnpj());
     }
 
     private String resolveProducerWalletId(UUID eventId) {

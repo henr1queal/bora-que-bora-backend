@@ -23,6 +23,10 @@ public class JwtService {
 
     public JwtService(@Value("${security.jwt.secret}") String secret,
                        @Value("${security.jwt.access-expiration-minutes}") long accessExpirationMinutes) {
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException(
+                    "JWT_SECRET não configurado — defina a variável de ambiente (mínimo 32 bytes) antes de subir a aplicação.");
+        }
         this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.accessExpirationMinutes = accessExpirationMinutes;
     }

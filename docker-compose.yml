@@ -11,8 +11,8 @@ services:
   postgres-shard-1:
     image: postgres:15-alpine
     environment:
-      POSTGRES_USER: admin
-      POSTGRES_PASSWORD: password123
+      POSTGRES_USER: ${POSTGRES_USER:?defina POSTGRES_USER no .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env (gere com openssl rand -hex 20)}
       POSTGRES_DB: db_worldcup_shard1
     ports:
       - "5431:5432"
@@ -23,26 +23,7 @@ services:
     image: redis:7-alpine
     ports:
       - "6379:6379"
-    command: redis-server --appendonly yes
-
-  kafka:
-    image: apache/kafka-native:4.0.2
-    environment:
-      KAFKA_NODE_ID: 1
-      KAFKA_PROCESS_ROLES: 'broker,controller'
-      KAFKA_CONTROLLER_QUORUM_VOTERS: '1@kafka:9093'
-      KAFKA_CONTROLLER_LISTENER_NAMES: 'CONTROLLER'
-      KAFKA_LISTENERS: 'INTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,EXTERNAL://0.0.0.0:9094'
-      KAFKA_ADVERTISED_LISTENERS: 'INTERNAL://kafka:9092,EXTERNAL://localhost:9094'
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: 'CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT'
-      KAFKA_INTER_BROKER_LISTENER_NAME: 'INTERNAL'
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
-      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
-    ports:
-      - "9092:9092"
-      - "9094:9094"
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?defina REDIS_PASSWORD no .env}
 
   tickets-api:
     build:
@@ -54,12 +35,12 @@ services:
       - JDK_JAVA_OPTIONS=-Djava.net.preferIPv4Stack=true
       - SPRING_PROFILES_ACTIVE=dev
       - REDIS_HOST=redis
-      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?defina REDIS_PASSWORD no .env}
+      - JWT_SECRET=${JWT_SECRET:?defina JWT_SECRET no .env (minimo 32 bytes) - sem isso o core-api e o tickets-api nao sobem}
     ports:
       - "8080"
     depends_on:
       - redis
-      - kafka
 
   core-api:
     build:
@@ -69,11 +50,11 @@ services:
       - SPRING_PROFILES_ACTIVE=dev
       - POSTGRES_HOST=postgres-shard-1
       - POSTGRES_PORT=5432
-      - POSTGRES_USER=admin
-      - POSTGRES_PASSWORD=password123
+      - POSTGRES_USER=${POSTGRES_USER:?defina POSTGRES_USER no .env}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
       - REDIS_HOST=redis
-      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
-      - JWT_SECRET=${JWT_SECRET:-dev-only-secret-please-override-min-32-bytes!!}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?defina REDIS_PASSWORD no .env}
+      - JWT_SECRET=${JWT_SECRET:?defina JWT_SECRET no .env (minimo 32 bytes) - sem isso o core-api e o tickets-api nao sobem}
       - FRONTEND_ORIGIN=${FRONTEND_ORIGIN:-http://localhost:3000}
       - COOKIE_SECURE=${COOKIE_SECURE:-false}
       - MAIL_FROM=${MAIL_FROM:-no-reply@boraquebora.com.br}
@@ -92,7 +73,6 @@ services:
     depends_on:
       - postgres-shard-1
       - redis
-      - kafka
 
   worker-bookings:
     build:
@@ -105,9 +85,10 @@ services:
       - SPRING_PROFILES_ACTIVE=dev
       - POSTGRES_HOST=postgres-shard-1
       - POSTGRES_PORT=5432
-      - POSTGRES_USER=admin
-      - POSTGRES_PASSWORD=password123
-      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - POSTGRES_USER=${POSTGRES_USER:?defina POSTGRES_USER no .env}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      - REDIS_HOST=redis
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?defina REDIS_PASSWORD no .env}
       - FRONTEND_ORIGIN=${FRONTEND_ORIGIN:-http://localhost:3000}
       - MAIL_FROM=${MAIL_FROM:-no-reply@boraquebora.com.br}
       - BREVO_SMTP_HOST=${BREVO_SMTP_HOST:-smtp-relay.brevo.com}
@@ -119,12 +100,12 @@ services:
       - ASAAS_API_KEY=${ASAAS_API_KEY:-}
       - ASAAS_CHECKOUT_MINUTES_TO_EXPIRE=${ASAAS_CHECKOUT_MINUTES_TO_EXPIRE:-30}
       - ASAAS_PUBLIC_URL=${ASAAS_PUBLIC_URL:-}
-      - ASAAS_WEBHOOK_AUTH_TOKEN=${ASAAS_WEBHOOK_AUTH_TOKEN:-dev-only-webhook-token-please-override-in-production}
+      - ASAAS_WEBHOOK_AUTH_TOKEN=${ASAAS_WEBHOOK_AUTH_TOKEN:?defina ASAAS_WEBHOOK_AUTH_TOKEN no .env - sem isso o worker-bookings nao sobe}
     ports:
       - "8082:8082"
     depends_on:
       - postgres-shard-1
-      - kafka
+      - redis
 
   ngrok:
     image: ngrok/ngrok:latest

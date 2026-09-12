@@ -5,15 +5,18 @@ import br.com.silva.henrique.workerbookings.domain.OrderRepository;
 import br.com.silva.henrique.workerbookings.records.EventCancelledMessageDTO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
 import java.util.UUID;
 
+/** Migrado de Kafka pra Redis Streams na Fase 4 — assinado por stream.StreamSubscriptions. */
 @Service
 public class EventCancellationConsumer {
+
+    public static final String STREAM = "stream:event-cancelled";
+    public static final String GROUP = "cancellation-group-1";
 
     private static final Logger log = LoggerFactory.getLogger(EventCancellationConsumer.class);
     private static final List<String> REFUNDABLE_STATUSES = List.of("PENDING", "PAID");
@@ -21,25 +24,41 @@ public class EventCancellationConsumer {
     private final ObjectMapper objectMapper;
     private final OrderRepository orderRepository;
     private final RefundService refundService;
+    private final OrderFailedProducer orderFailedProducer;
 
     public EventCancellationConsumer(ObjectMapper objectMapper, OrderRepository orderRepository,
-                                      RefundService refundService) {
+                                      RefundService refundService, OrderFailedProducer orderFailedProducer) {
         this.objectMapper = objectMapper;
         this.orderRepository = orderRepository;
         this.refundService = refundService;
+        this.orderFailedProducer = orderFailedProducer;
     }
 
-    @KafkaListener(topics = "event-cancelled", groupId = "cancellation-group-1")
     public void onEventCancelled(String jsonMessage) {
         EventCancelledMessageDTO message = objectMapper.readValue(jsonMessage, EventCancelledMessageDTO.class);
         UUID eventId = UUID.fromString(message.eventId());
 
         List<Order> affected = orderRepository.findByEventIdAndStatusIn(eventId, REFUNDABLE_STATUSES);
-        log.info("Evento {} cancelado — estornando {} pedido(s).", eventId, affected.size());
+        log.info("Evento {} cancelado — processando {} pedido(s).", eventId, affected.size());
 
-        // cada refundOne já é transacional por conta própria — uma falha num pedido não impede os demais
         for (Order order : affected) {
-            refundService.refundOne(order);
+            // PENDING nunca foi cobrado (só vira PAID via webhook da Asaas) — não faz sentido estornar
+            // um pagamento que não existe. Cada chamada é independente: uma falha não impede as demais.
+            if ("PENDING".equals(order.getStatus())) {
+                cancelPendingOrder(order);
+            } else {
+                refundService.refundOne(order);
+            }
         }
+    }
+
+    private void cancelPendingOrder(Order order) {
+        if (orderRepository.markCancelledIfPending(order.getId()) == 0) {
+            log.info("Pedido {} não está mais PENDING (provavelmente o webhook da Asaas confirmou o " +
+                    "pagamento nesse meio-tempo) — não cancelo, deixo o outro caminho tratar.", order.getId());
+            return;
+        }
+        orderFailedProducer.publish(order.getId(), order.getBatchId(), order.getQuantity());
+        log.info("Pedido {} cancelado (evento cancelado, pedido nunca foi cobrado) — estoque liberado.", order.getId());
     }
 }
