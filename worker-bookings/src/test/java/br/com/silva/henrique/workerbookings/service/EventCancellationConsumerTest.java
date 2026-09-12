@@ -42,7 +42,7 @@ class EventCancellationConsumerTest {
     private Order orderWithStatus(UUID id, UUID batchId, String status) {
         Order order = new Order(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), batchId,
                 UUID.randomUUID(), 2, BigDecimal.TEN, BigDecimal.valueOf(20), BigDecimal.ZERO,
-                BigDecimal.valueOf(20), status, "checkout-1", "https://sandbox.asaas.com/checkout/1", "11144477735");
+                BigDecimal.valueOf(20), status, "checkout-1", "https://sandbox.asaas.com/checkout/1", "11144477735", null);
         ReflectionTestUtils.setField(order, "id", id);
         return order;
     }

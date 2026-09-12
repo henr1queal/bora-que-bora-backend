@@ -78,12 +78,14 @@ public class BookingConsumer {
         BigDecimal total = subtotal.add(serviceFee);
 
         String producerWalletId = resolveProducerWalletId(eventId);
+        String holderNamesJson = objectMapper.writeValueAsString(message.holderNames());
 
         Order newOrder;
         if (producerWalletId == null) {
             log.error("Evento {} sem walletId de pagamento vinculado — pedido da reserva {} não pode ser cobrado.",
                     eventId, reservationId);
-            newOrder = failedOrder(reservationId, eventId, batchId, message, batch.getPrice(), subtotal, serviceFee, total);
+            newOrder = failedOrder(reservationId, eventId, batchId, message, batch.getPrice(), subtotal, serviceFee,
+                    total, holderNamesJson);
         } else {
             BuyerData buyer = new BuyerData(message.buyerName(), message.buyerEmail(), message.buyerCpfCnpj(),
                     message.buyerPhone(), message.buyerAddress(), message.buyerAddressNumber(),
@@ -92,11 +94,13 @@ public class BookingConsumer {
                 CheckoutSession session = paymentGateway.createCheckout(UUID.randomUUID(), total, subtotal, producerWalletId, buyer);
                 newOrder = new Order(reservationId, eventId, UUID.fromString(message.ticketTypeId()), batchId,
                         UUID.fromString(message.userId()), message.quantity(), batch.getPrice(), subtotal, serviceFee,
-                        total, "PENDING", session.checkoutId(), session.paymentUrl(), message.buyerCpfCnpj());
+                        total, "PENDING", session.checkoutId(), session.paymentUrl(), message.buyerCpfCnpj(),
+                        holderNamesJson);
             } catch (RuntimeException ex) {
                 log.error("Falha ao criar checkout na Asaas para a reserva {} (evento {}, lote {}, quantidade {}): {}",
                         reservationId, eventId, batchId, message.quantity(), ex.getMessage(), ex);
-                newOrder = failedOrder(reservationId, eventId, batchId, message, batch.getPrice(), subtotal, serviceFee, total);
+                newOrder = failedOrder(reservationId, eventId, batchId, message, batch.getPrice(), subtotal, serviceFee,
+                        total, holderNamesJson);
             }
         }
 
@@ -114,10 +118,11 @@ public class BookingConsumer {
      * simplesmente ser descartada depois das retentativas.
      */
     private Order failedOrder(UUID reservationId, UUID eventId, UUID batchId, CheckoutMessageDTO message,
-                               BigDecimal unitPrice, BigDecimal subtotal, BigDecimal serviceFee, BigDecimal total) {
+                               BigDecimal unitPrice, BigDecimal subtotal, BigDecimal serviceFee, BigDecimal total,
+                               String holderNamesJson) {
         return new Order(reservationId, eventId, UUID.fromString(message.ticketTypeId()), batchId,
                 UUID.fromString(message.userId()), message.quantity(), unitPrice, subtotal, serviceFee,
-                total, "FAILED", null, null, message.buyerCpfCnpj());
+                total, "FAILED", null, null, message.buyerCpfCnpj(), holderNamesJson);
     }
 
     private String resolveProducerWalletId(UUID eventId) {

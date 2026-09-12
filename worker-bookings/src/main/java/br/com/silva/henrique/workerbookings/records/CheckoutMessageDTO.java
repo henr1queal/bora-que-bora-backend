@@ -1,6 +1,8 @@
 package br.com.silva.henrique.workerbookings.records;
 
-/** Espelha o payload publicado pelo tickets-api no tópico Kafka "tickets-checkout". */
+import java.util.List;
+
+/** Espelha o payload publicado pelo tickets-api no stream "tickets-checkout". */
 public record CheckoutMessageDTO(
         String orderRequestId,
         String eventId,
@@ -15,5 +17,6 @@ public record CheckoutMessageDTO(
         String buyerAddress,
         String buyerAddressNumber,
         String buyerPostalCode,
-        String buyerProvince) {
+        String buyerProvince,
+        List<String> holderNames) {
 }

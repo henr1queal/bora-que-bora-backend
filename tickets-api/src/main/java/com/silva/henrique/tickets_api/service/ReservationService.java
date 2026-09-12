@@ -102,6 +102,12 @@ public class ReservationService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Esta reserva não pertence a este usuário.");
         }
 
+        int quantity = Integer.parseInt((String) hold.get("quantity"));
+        if (request.holderNames().size() != quantity) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Informe o nome de quem vai usar cada um dos " + quantity + " ingresso(s) desta reserva.");
+        }
+
         CheckoutMessageDTO message = new CheckoutMessageDTO(
                 request.reservationId(),
                 (String) hold.get("eventId"),
@@ -116,7 +122,8 @@ public class ReservationService {
                 request.buyerAddress(),
                 request.buyerAddressNumber(),
                 request.buyerPostalCode(),
-                request.buyerProvince());
+                request.buyerProvince(),
+                request.holderNames());
 
         checkoutProducer.sendOrderToQueue((String) hold.get("eventId"), message);
 

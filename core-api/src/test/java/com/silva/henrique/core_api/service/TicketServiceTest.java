@@ -20,6 +20,7 @@ import com.silva.henrique.core_api.web.dto.TicketOutput;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
@@ -88,7 +89,7 @@ class TicketServiceTest {
         when(ticketRepository.existsByOrderId(orderId)).thenReturn(false);
 
         ticketService.generateForOrder(orderId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-                UUID.randomUUID(), 3, "11144477735");
+                UUID.randomUUID(), 3, "11144477735", List.of("Ana", "Bruno", "Carla"));
 
         verify(ticketRepository, times(3)).save(any(Ticket.class));
     }
@@ -99,9 +100,50 @@ class TicketServiceTest {
         when(ticketRepository.existsByOrderId(orderId)).thenReturn(true);
 
         ticketService.generateForOrder(orderId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-                UUID.randomUUID(), 3, "11144477735");
+                UUID.randomUUID(), 3, "11144477735", List.of("Ana", "Bruno", "Carla"));
 
         verify(ticketRepository, never()).save(any());
+    }
+
+    @Test
+    void generateForOrder_atribuiCadaHolderNamePelaSequencia() {
+        UUID orderId = UUID.randomUUID();
+        when(ticketRepository.existsByOrderId(orderId)).thenReturn(false);
+
+        ticketService.generateForOrder(orderId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), 2, "11144477735", List.of("Ana Silva", "Bruno Costa"));
+
+        ArgumentCaptor<Ticket> captor = ArgumentCaptor.forClass(Ticket.class);
+        verify(ticketRepository, times(2)).save(captor.capture());
+        List<Ticket> saved = captor.getAllValues();
+        assertThat(saved.get(0).getHolderName()).isEqualTo("Ana Silva");
+        assertThat(saved.get(1).getHolderName()).isEqualTo("Bruno Costa");
+    }
+
+    @Test
+    void generateForOrder_holderNamesComTamanhoDiferenteDaQuantidade_naoAtribuiENaoQuebra() {
+        UUID orderId = UUID.randomUUID();
+        when(ticketRepository.existsByOrderId(orderId)).thenReturn(false);
+
+        ticketService.generateForOrder(orderId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), 2, "11144477735", List.of("Só um nome"));
+
+        ArgumentCaptor<Ticket> captor = ArgumentCaptor.forClass(Ticket.class);
+        verify(ticketRepository, times(2)).save(captor.capture());
+        assertThat(captor.getAllValues()).allSatisfy(t -> assertThat(t.getHolderName()).isNull());
+    }
+
+    @Test
+    void generateForOrder_holderNamesNulo_naoAtribuiENaoQuebra() {
+        UUID orderId = UUID.randomUUID();
+        when(ticketRepository.existsByOrderId(orderId)).thenReturn(false);
+
+        ticketService.generateForOrder(orderId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), 2, "11144477735", null);
+
+        ArgumentCaptor<Ticket> captor = ArgumentCaptor.forClass(Ticket.class);
+        verify(ticketRepository, times(2)).save(captor.capture());
+        assertThat(captor.getAllValues()).allSatisfy(t -> assertThat(t.getHolderName()).isNull());
     }
 
     @Test

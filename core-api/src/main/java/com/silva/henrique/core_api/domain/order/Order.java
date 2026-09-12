@@ -66,6 +66,10 @@ public class Order {
     @Column(name = "buyer_cpf_cnpj")
     private String buyerCpfCnpj;
 
+    /** JSON de List<String>, um nome por unidade (mesma ordem do sequenceInOrder dos tickets gerados). */
+    @Column(name = "holder_names")
+    private String holderNamesJson;
+
     @Column(name = "created_at")
     private Instant createdAt;
 }

@@ -11,6 +11,7 @@ public record TicketOutput(
         UUID eventId,
         int sequenceInOrder,
         String code,
+        String holderName,
         TicketStatus status,
         Instant usedAt) {
 }

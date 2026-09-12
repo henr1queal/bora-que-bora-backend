@@ -1,6 +1,8 @@
 package com.silva.henrique.tickets_api.records;
 
-/** Payload publicado no tópico Kafka "tickets-checkout" — worker-bookings quem persiste e resolve preço. */
+import java.util.List;
+
+/** Payload publicado no stream "tickets-checkout" — worker-bookings quem persiste e resolve preço. */
 public record CheckoutMessageDTO(
         String orderRequestId,
         String eventId,
@@ -15,5 +17,6 @@ public record CheckoutMessageDTO(
         String buyerAddress,
         String buyerAddressNumber,
         String buyerPostalCode,
-        String buyerProvince) {
+        String buyerProvince,
+        List<String> holderNames) {
 }

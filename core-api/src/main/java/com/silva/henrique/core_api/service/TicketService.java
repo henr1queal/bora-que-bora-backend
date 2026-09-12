@@ -74,16 +74,22 @@ public class TicketService {
         this.frontendOrigin = frontendOrigin;
     }
 
-    /** Idempotente — reentrega do evento Kafka order-paid não duplica os ingressos. */
+    /**
+     * Idempotente — reentrega do evento order-paid não duplica os ingressos.
+     * holderNames é opcional (pedidos antigos, ou payload corrompido): se vier nulo ou com tamanho
+     * diferente da quantidade, cada ticket nasce sem holderName — a UI cai pro nome do comprador.
+     */
     @Transactional
     public void generateForOrder(UUID orderId, UUID eventId, UUID ticketTypeId, UUID batchId, UUID buyerUserId,
-                                  int quantity, String buyerCpfCnpj) {
+                                  int quantity, String buyerCpfCnpj, List<String> holderNames) {
         if (ticketRepository.existsByOrderId(orderId)) {
             return;
         }
+        boolean hasHolderNames = holderNames != null && holderNames.size() == quantity;
         for (int sequence = 1; sequence <= quantity; sequence++) {
+            String holderName = hasHolderNames ? holderNames.get(sequence - 1) : null;
             Ticket ticket = new Ticket(orderId, eventId, ticketTypeId, batchId, buyerUserId, sequence,
-                    generateCode(), buyerCpfCnpj);
+                    generateCode(), buyerCpfCnpj, holderName);
             ticketRepository.save(ticket);
         }
     }
@@ -148,6 +154,9 @@ public class TicketService {
         String location = (event.getStreet() != null && !event.getStreet().isBlank() ? event.getStreet() + " — " : "")
                 + event.getCity() + "/" + event.getState();
 
+        String holderName = ticket.getHolderName() != null && !ticket.getHolderName().isBlank()
+                ? ticket.getHolderName() : buyer.getName();
+
         TicketPdfData data = new TicketPdfData(
                 ticket.getCode(),
                 frontendOrigin + "/t/" + ticket.getCode(),
@@ -155,7 +164,7 @@ public class TicketService {
                 DATE_TIME_FORMATTER.format(event.getStartsAt()),
                 location,
                 ticketType.getName(),
-                buyer.getName(),
+                holderName,
                 ticket.getSequenceInOrder(),
                 totalInOrder);
 
@@ -179,7 +188,7 @@ public class TicketService {
                     User buyer = buyersById.get(ticket.getBuyerUserId());
                     String name = buyer == null ? "—" : buyer.getName();
                     return new DoorControlTicketOutput(ticket.getId(), name, ticket.getBuyerCpfCnpj(),
-                            ticket.getSequenceInOrder(), ticket.getStatus(), ticket.getUsedAt());
+                            ticket.getHolderName(), ticket.getSequenceInOrder(), ticket.getStatus(), ticket.getUsedAt());
                 })
                 .toList();
 
@@ -191,6 +200,7 @@ public class TicketService {
         String digitsOnlyQuery = query.replaceAll("\\D", "");
         return result.stream()
                 .filter(t -> t.buyerName().toLowerCase().contains(normalizedQuery)
+                        || (t.holderName() != null && t.holderName().toLowerCase().contains(normalizedQuery))
                         || (!digitsOnlyQuery.isBlank() && t.buyerCpfCnpj() != null
                                 && t.buyerCpfCnpj().replaceAll("\\D", "").contains(digitsOnlyQuery)))
                 .toList();
@@ -239,6 +249,7 @@ public class TicketService {
 
     private TicketOutput toOutput(Ticket ticket) {
         return new TicketOutput(ticket.getId(), ticket.getOrderId(), ticket.getEventId(),
-                ticket.getSequenceInOrder(), ticket.getCode(), ticket.getStatus(), ticket.getUsedAt());
+                ticket.getSequenceInOrder(), ticket.getCode(), ticket.getHolderName(), ticket.getStatus(),
+                ticket.getUsedAt());
     }
 }

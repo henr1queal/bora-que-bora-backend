@@ -47,7 +47,7 @@ public class TicketPdfService {
                 y = writeLine(cs, HELVETICA_BOLD, 14, margin, y,
                         data.ticketTypeName() + " — ingresso " + data.sequenceInOrder() + " de " + data.totalInOrder());
                 y -= 20;
-                y = writeLine(cs, HELVETICA, 12, margin, y, "Titular: " + data.buyerName());
+                y = writeLine(cs, HELVETICA, 12, margin, y, "Titular: " + data.holderName());
                 y -= 30;
 
                 cs.drawImage(qrImage, margin, y - qrSize, qrSize, qrSize);

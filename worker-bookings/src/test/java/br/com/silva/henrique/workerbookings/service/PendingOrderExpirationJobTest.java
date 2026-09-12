@@ -36,7 +36,7 @@ class PendingOrderExpirationJobTest {
         Order order = new Order(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), batchId,
                 UUID.randomUUID(), 3, BigDecimal.TEN, BigDecimal.valueOf(30), BigDecimal.ZERO,
                 BigDecimal.valueOf(30), "PENDING", "checkout-stuck", "https://sandbox.asaas.com/checkout/stuck",
-                "11144477735");
+                "11144477735", null);
         ReflectionTestUtils.setField(order, "id", id);
         return order;
     }

@@ -314,7 +314,7 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"eventId\": \"{{eventId}}\",\n  \"ticketTypeId\": \"{{ticketTypeId}}\",\n  \"quantity\": 1,\n  \"userId\": \"{{userId}}\"\n}"
+              "raw": "{\n  \"eventId\": \"{{eventId}}\",\n  \"ticketTypeId\": \"{{ticketTypeId}}\",\n  \"quantity\": 1\n}"
             },
             "url": "{{baseUrlTickets}}/tickets/booking"
           },
@@ -334,7 +334,7 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"reservationId\": \"{{reservationId}}\",\n  \"userId\": \"{{userId}}\",\n  \"buyerName\": \"Comprador Teste\",\n  \"buyerEmail\": \"comprador@teste.com\",\n  \"buyerCpfCnpj\": \"52998224725\",\n  \"buyerPhone\": \"82988887777\",\n  \"buyerAddress\": \"Av. Paulista\",\n  \"buyerAddressNumber\": \"100\",\n  \"buyerPostalCode\": \"01310-000\",\n  \"buyerProvince\": \"Bela Vista\"\n}"
+              "raw": "{\n  \"reservationId\": \"{{reservationId}}\",\n  \"buyerName\": \"Comprador Teste\",\n  \"buyerEmail\": \"comprador@teste.com\",\n  \"buyerCpfCnpj\": \"52998224725\",\n  \"buyerPhone\": \"82988887777\",\n  \"buyerAddress\": \"Av. Paulista\",\n  \"buyerAddressNumber\": \"100\",\n  \"buyerPostalCode\": \"01310-000\",\n  \"buyerProvince\": \"Bela Vista\",\n  \"holderNames\": [\"Titular Teste\"]\n}"
             },
             "url": "{{baseUrlTickets}}/tickets/checkout"
           },

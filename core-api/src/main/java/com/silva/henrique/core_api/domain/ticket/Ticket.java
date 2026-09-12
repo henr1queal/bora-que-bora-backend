@@ -53,6 +53,9 @@ public class Ticket {
 
     private String buyerCpfCnpj;
 
+    /** Quem vai entrar com este ingresso — diferente do comprador (buyerUserId/buyerCpfCnpj). */
+    private String holderName;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private TicketStatus status = TicketStatus.VALID;
@@ -69,6 +72,11 @@ public class Ticket {
 
     public Ticket(UUID orderId, UUID eventId, UUID ticketTypeId, UUID batchId, UUID buyerUserId,
                   int sequenceInOrder, String code, String buyerCpfCnpj) {
+        this(orderId, eventId, ticketTypeId, batchId, buyerUserId, sequenceInOrder, code, buyerCpfCnpj, null);
+    }
+
+    public Ticket(UUID orderId, UUID eventId, UUID ticketTypeId, UUID batchId, UUID buyerUserId,
+                  int sequenceInOrder, String code, String buyerCpfCnpj, String holderName) {
         this.orderId = orderId;
         this.eventId = eventId;
         this.ticketTypeId = ticketTypeId;
@@ -77,6 +85,7 @@ public class Ticket {
         this.sequenceInOrder = sequenceInOrder;
         this.code = code;
         this.buyerCpfCnpj = buyerCpfCnpj;
+        this.holderName = holderName;
     }
 
     public void cancel() {

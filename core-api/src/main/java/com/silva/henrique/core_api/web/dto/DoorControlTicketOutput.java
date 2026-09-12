@@ -9,6 +9,7 @@ public record DoorControlTicketOutput(
         UUID id,
         String buyerName,
         String buyerCpfCnpj,
+        String holderName,
         int sequenceInOrder,
         TicketStatus status,
         Instant usedAt) {

@@ -103,7 +103,8 @@ class BookingConsumerTest {
                   "buyerAddress": "Rua Teste",
                   "buyerAddressNumber": "10",
                   "buyerPostalCode": "57000000",
-                  "buyerProvince": "Centro"
+                  "buyerProvince": "Centro",
+                  "holderNames": ["Fulano de Tal", "Ciclana de Tal"]
                 }
                 """.formatted(reservationId, eventId, UUID.randomUUID(), batchId, UUID.randomUUID());
     }
@@ -126,6 +127,7 @@ class BookingConsumerTest {
         assertThat(saved.getStatus()).isEqualTo("PENDING");
         assertThat(saved.getAsaasCheckoutId()).isEqualTo("checkout-abc");
         assertThat(saved.getPaymentUrl()).isEqualTo("https://sandbox.asaas.com/checkout/abc");
+        assertThat(saved.getHolderNamesJson()).isEqualTo("[\"Fulano de Tal\",\"Ciclana de Tal\"]");
         org.mockito.Mockito.verifyNoInteractions(orderFailedProducer);
     }
 
@@ -148,6 +150,7 @@ class BookingConsumerTest {
         assertThat(saved.getAsaasCheckoutId()).isNull();
         assertThat(saved.getPaymentUrl()).isNull();
         assertThat(saved.getSourceReservationId()).isEqualTo(reservationId);
+        assertThat(saved.getHolderNamesJson()).isEqualTo("[\"Fulano de Tal\",\"Ciclana de Tal\"]");
         org.mockito.Mockito.verify(orderFailedProducer).publish(saved.getId(), batchId, 2);
     }
 

@@ -72,6 +72,10 @@ public class Order {
     @Column(name = "buyer_cpf_cnpj")
     private String buyerCpfCnpj;
 
+    /** JSON de List<String>, um nome por unidade (mesma ordem do sequenceInOrder dos tickets gerados). */
+    @Column(name = "holder_names")
+    private String holderNamesJson;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -81,7 +85,7 @@ public class Order {
     public Order(UUID sourceReservationId, UUID eventId, UUID ticketTypeId, UUID batchId, UUID buyerUserId,
                  int quantity, BigDecimal unitPrice, BigDecimal subtotalAmount, BigDecimal serviceFeeAmount,
                  BigDecimal totalAmount, String status, String asaasCheckoutId, String paymentUrl,
-                 String buyerCpfCnpj) {
+                 String buyerCpfCnpj, String holderNamesJson) {
         this.sourceReservationId = sourceReservationId;
         this.eventId = eventId;
         this.ticketTypeId = ticketTypeId;
@@ -96,6 +100,7 @@ public class Order {
         this.asaasCheckoutId = asaasCheckoutId;
         this.paymentUrl = paymentUrl;
         this.buyerCpfCnpj = buyerCpfCnpj;
+        this.holderNamesJson = holderNamesJson;
     }
 
     @PrePersist

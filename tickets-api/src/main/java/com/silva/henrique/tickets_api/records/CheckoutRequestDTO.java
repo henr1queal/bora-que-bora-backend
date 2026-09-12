@@ -1,6 +1,9 @@
 package com.silva.henrique.tickets_api.records;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+
+import java.util.List;
 
 public record CheckoutRequestDTO(
         @NotBlank(message = "reservationId cannot be empty.") String reservationId,
@@ -11,5 +14,7 @@ public record CheckoutRequestDTO(
         @NotBlank(message = "buyerAddress cannot be empty.") String buyerAddress,
         @NotBlank(message = "buyerAddressNumber cannot be empty.") String buyerAddressNumber,
         @NotBlank(message = "buyerPostalCode cannot be empty.") String buyerPostalCode,
-        @NotBlank(message = "buyerProvince cannot be empty.") String buyerProvince) {
+        @NotBlank(message = "buyerProvince cannot be empty.") String buyerProvince,
+        @NotEmpty(message = "holderNames cannot be empty.")
+        List<@NotBlank(message = "holderNames cannot contain blank names.") String> holderNames) {
 }
