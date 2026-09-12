@@ -1,6 +1,8 @@
 .env
 .env.*
 !.env.example
+!.env.app.example
+!.env.db.example
 
 .idea/dataSources.xml
 .idea/dataSources/

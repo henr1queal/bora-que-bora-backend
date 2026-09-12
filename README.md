@@ -43,7 +43,7 @@ Sistema de registro da plataforma: autenticação (JWT), empresas (produtoras), 
 
 Propositalmente **sem JPA/Postgres** — fica leve para escalar em N réplicas atrás do nginx sob pico de vendas. Reserva ingressos por `ticketTypeId` + quantidade (não por assento nomeado), decrementando o estoque atomicamente via script Lua no Redis (evita overselling sob concorrência sem precisar de round-trip de transação). Publica o checkout confirmado no Redis Stream `stream:tickets-checkout` para o `worker-bookings` processar de forma assíncrona; consome de volta `stream:order-failed` pra devolver estoque quando um pedido não vira venda.
 
-Reservas ("holds") expiram em 5 minutos; um sweeper (`@Scheduled`) devolve o estoque de reservas não finalizadas.
+Reservas ("holds") expiram em 10 minutos; um sweeper (`@Scheduled`) devolve o estoque de reservas não finalizadas.
 
 ### `worker-bookings` (consumer)
 
@@ -114,7 +114,7 @@ A URL do ngrok muda a cada restart do container (plano free) — repita os passo
 | `NGROK_AUTHTOKEN` | serviço `ngrok` | (vazio) | authtoken de https://dashboard.ngrok.com — só p/ testar pagamento real localmente |
 | `ASAAS_WEBHOOK_AUTH_TOKEN` | worker-bookings | **obrigatório** | token que a Asaas devolve no header `asaas-access-token` em cada webhook — registrar o mesmo valor ao criar o webhook na Asaas (`POST /v3/webhooks`). Sem fallback: a aplicação recusa subir se não estiver definido |
 | `OCI_S3_*` | core-api | (vazio) | credenciais da Oracle Object Storage (upload de imagem de capa do evento) — vazio desabilita o upload (503) sem quebrar o resto |
-| `RESERVATION_HOLD_MINUTES` | tickets-api | 5 | Janela de uma reserva antes de expirar |
+| `RESERVATION_HOLD_MINUTES` | tickets-api | 10 | Janela de uma reserva antes de expirar |
 | `ORDER_PENDING_TIMEOUT_MINUTES` | worker-bookings | 60 | Rede de segurança: força FAILED (e libera estoque) num pedido travado em PENDING além desse tempo, caso o webhook `CHECKOUT_EXPIRED` da Asaas nunca chegue |
 | `ORDER_PENDING_CHECK_INTERVAL_MS` | worker-bookings | 300000 (5 min) | De quanto em quanto tempo o job acima varre pedidos travados |
 | `STOCK_RECONCILIATION_INTERVAL_MS` | core-api | 600000 (10 min) | De quanto em quanto tempo o job compara Redis×Postgres e loga discrepância (só visibilidade, não corrige sozinho) |
@@ -122,6 +122,91 @@ A URL do ngrok muda a cada restart do container (plano free) — repita os passo
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` | core-api, worker-bookings, postgres-shard-1 | **obrigatório** | Credenciais do Postgres — gere a senha com `openssl rand -hex 20`. Sem fallback: recusa subir sem elas |
 | `REDIS_HOST` | core-api, tickets-api | localhost | Dentro do compose: `redis` |
 | `REDIS_PASSWORD` | core-api, tickets-api, worker-bookings, redis | **obrigatório** | Senha do Redis (`requirepass`) — gere com `openssl rand -hex 20`. Sem fallback: recusa subir sem ela. Também usado pela mensageria via Redis Streams |
+
+## Deploy em produção (duas VPS)
+
+O `docker-compose.yml` da raiz é só pra **desenvolvimento local** (tudo numa máquina só, com `SPRING_PROFILES_ACTIVE=dev` ligando o seeder de dados de teste). Produção usa dois arquivos separados:
+
+- **`docker-compose.app.yml`** (VPS de aplicação): `nginx`, `tickets-api`, `core-api`, `worker-bookings`. Usa `.env.app.example` como base.
+- **`docker-compose.db.yml`** (VPS de banco): `postgres-shard-1`, `redis`. Usa `.env.db.example` como base.
+
+Os dois se enxergam só pela rede privada entre as VPS — nenhum dos dois expõe Postgres/Redis pra internet pública.
+
+### 1. Rede privada entre as duas VPS
+
+**Se o provedor oferecer rede privada nativa** (comum em Hetzner, DigitalOcean VPC, Vultr, etc.): ative-a entre as duas VPS e anote o IP privado de cada uma (normalmente algo como `10.x.x.x` ou `192.168.x.x`).
+
+**Se não oferecer**, suba um túnel WireGuard entre as duas VPS:
+
+```bash
+# nas duas VPS
+sudo apt install wireguard
+wg genkey | tee privatekey | wg pubkey > publickey
+```
+
+Na VPS de banco, `/etc/wireguard/wg0.conf`:
+```ini
+[Interface]
+PrivateKey = <privatekey da VPS de banco>
+Address = 10.99.0.1/24
+ListenPort = 51820
+
+[Peer]
+PublicKey = <publickey da VPS de aplicação>
+AllowedIPs = 10.99.0.2/32
+Endpoint = <IP público da VPS de aplicação>:51820
+```
+
+Na VPS de aplicação, `/etc/wireguard/wg0.conf` (espelhado):
+```ini
+[Interface]
+PrivateKey = <privatekey da VPS de aplicação>
+Address = 10.99.0.2/24
+ListenPort = 51820
+
+[Peer]
+PublicKey = <publickey da VPS de banco>
+AllowedIPs = 10.99.0.1/32
+Endpoint = <IP público da VPS de banco>:51820
+```
+
+Em ambas: `sudo wg-quick up wg0` (e `sudo systemctl enable wg-quick@wg0` pra persistir no boot). O "IP privado" de cada VPS, pra tudo abaixo, passa a ser o IP da interface `wg0` (`10.99.0.1` pro banco, `10.99.0.2` pra aplicação).
+
+### 2. Firewall na VPS de banco
+
+Além do bind em `DB_BIND_ADDRESS` (que já restringe a interface), reforce com firewall — só a VPS de aplicação pode alcançar 5432/6379:
+
+```bash
+sudo ufw default deny incoming
+sudo ufw allow from <IP privado da VPS de aplicação> to any port 5432 proto tcp
+sudo ufw allow from <IP privado da VPS de aplicação> to any port 6379 proto tcp
+sudo ufw allow 22/tcp   # SSH — ajuste pro seu caso (idealmente restrito por IP também)
+sudo ufw enable
+```
+
+### 3. Checklist de deploy (primeira vez)
+
+**Na VPS de banco:**
+1. Instalar Docker + Docker Compose.
+2. Configurar rede privada/WireGuard (passo 1 acima) — anotar o IP privado desta VPS.
+3. Clonar o repositório.
+4. `cp .env.db.example .env` e preencher: `DB_BIND_ADDRESS` (IP privado desta VPS), `POSTGRES_PASSWORD`/`REDIS_PASSWORD` (gerar com `openssl rand -hex 20` cada).
+5. Configurar firewall (passo 2 acima).
+6. `docker compose -f docker-compose.db.yml up -d --build`.
+7. Confirmar que `docker compose -f docker-compose.db.yml ps` mostra os dois serviços `Up`, e que **não** dá pra conectar em 5432/6379 a partir de fora da rede privada (testar de outra máquina, ou `nmap` no IP público).
+
+**Na VPS de aplicação:**
+1. Instalar Docker + Docker Compose.
+2. Configurar rede privada/WireGuard (mesmo passo, IP privado desta VPS deve bater com o `AllowedIPs`/config acima).
+3. Clonar o repositório.
+4. `cp .env.app.example .env` e preencher **todas** as variáveis obrigatórias: `DB_HOST` (IP privado da VPS de banco), `POSTGRES_USER`/`POSTGRES_PASSWORD`/`REDIS_PASSWORD` (os **mesmos** valores da VPS de banco), `JWT_SECRET` (gerar com `openssl rand -base64 48`), `FRONTEND_ORIGIN` (domínio real do frontend), `ASAAS_API_KEY` (chave de **produção**, não sandbox), `ASAAS_PUBLIC_URL` (domínio público desta VPS — sem ngrok, a VPS já é pública), `ASAAS_WEBHOOK_AUTH_TOKEN` (gerar com `openssl rand -hex 32`).
+5. **Configurar HTTPS antes de expor isso de verdade** — o `nginx` do compose só serve HTTP (porta 80). Com dado de comprador/pagamento envolvido, configure um certificado (ex: Certbot/Let's Encrypt) e sirva por HTTPS antes de anunciar a URL pra qualquer usuário real. `COOKIE_SECURE=true` só funciona de verdade sob HTTPS.
+6. `docker compose -f docker-compose.app.yml up -d --build`.
+7. Cadastrar o webhook no painel de **produção** da Asaas (não sandbox) apontando pra `<ASAAS_PUBLIC_URL>/webhooks/asaas`, com o mesmo valor de `ASAAS_WEBHOOK_AUTH_TOKEN`.
+8. Testar uma compra de ponta a ponta antes de divulgar: registrar conta, publicar um evento de teste, comprar um ingresso, confirmar que o webhook chega e o ingresso é gerado.
+9. Apontar o frontend (`bora-que-bora-frontend`, deploy separado) pra essa VPS via `CORE_API_URL`/`NEXT_PUBLIC_CORE_API_URL`/`TICKETS_API_URL`.
+
+**Cuidado ao rodar os comandos acima**: se por algum motivo os dois `.env.*.example` e um `.env` de dev convivessem no mesmo diretório (não é o caso numa VPS com clone limpo, já que `.env` é `.gitignore`d), o Docker Compose carrega automaticamente qualquer `.env` do diretório atual **independente** de qual `-f` foi passado — na dúvida, use `docker compose --env-file .env -f docker-compose.app.yml ...` explicitamente.
 
 ## Limitações conhecidas (trade-offs deliberados do MVP)
 

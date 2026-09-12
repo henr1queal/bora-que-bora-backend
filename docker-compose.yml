@@ -1,3 +1,6 @@
+# Compose de DESENVOLVIMENTO LOCAL — tudo numa máquina só (profile "dev", seeder de dados de
+# teste ligado). Produção usa docker-compose.app.yml + docker-compose.db.yml, em duas VPS
+# separadas — ver README.md, seção "Deploy em produção (duas VPS)".
 services:
   nginx:
     image: nginx:alpine
