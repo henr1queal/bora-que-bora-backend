@@ -14,12 +14,12 @@ services:
   nginx:
     image: nginx:alpine
     ports:
-      - "80:80"
-      - "443:443"
+      # só loopback — o dono das portas 80/443 públicas é o nginx/proxy nativo da VPS (ou outro
+      # já em uso nela); esse proxy é quem fala com este container, nunca a internet direto.
+      # Ver README.md, seção "Deploy em produção", pra como apontar o proxy nativo pra cá.
+      - "127.0.0.1:${APP_NGINX_PORT:-8091}:80"
     volumes:
       - ./config/nginx.conf:/etc/nginx/nginx.conf
-      # coloque origin.pem/origin.key aqui (Cloudflare Origin CA, ou fullchain/privkey do Certbot)
-      - ./config/certs:/etc/nginx/certs:ro
     depends_on:
       - tickets-api
       - core-api
