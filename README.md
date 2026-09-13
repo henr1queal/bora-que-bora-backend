@@ -105,7 +105,7 @@ A URL do ngrok muda a cada restart do container (plano free) — repita os passo
 | `JWT_ACCESS_EXPIRATION_MINUTES` | core-api | 15 | Validade do access token |
 | `JWT_REFRESH_EXPIRATION_DAYS` | core-api | 30 | Validade do refresh token |
 | `ROOT_ADMIN_EMAIL` | core-api | (vazio) | E-mail promovido a ROOT a cada subida (moderação de eventos, banimento de conta) — a conta precisa já existir |
-| `FRONTEND_ORIGIN` | core-api, worker-bookings | `http://localhost:3000` | Origin liberado no CORS (com cookie) e destino do redirect pós-checkout |
+| `FRONTEND_ORIGIN` | core-api, worker-bookings | `http://localhost:3000` | Origin(s) liberado(s) no CORS (com cookie) e destino do redirect pós-checkout/links de e-mail. Aceita **vários, separados por vírgula** (ex: com e sem `www`) — o CORS libera todos, mas redirect/e-mail sempre usam o **primeiro** da lista |
 | `COOKIE_SECURE` | core-api | `false` | `true` em produção (HTTPS) — exigido pro cookie `Secure` |
 | `COOKIE_DOMAIN` | core-api | (vazio, cookie "host-only") | Necessário se front e core-api forem **subdomínios diferentes** (ex: `seudominio.com.br` + `api.seudominio.com.br`) — sem isso o cookie de sessão fica preso ao domínio de quem emitiu e nunca chega no servidor do frontend, o que quebra especificamente a compra/reserva (Server Actions), mesmo com o resto do site funcionando normal. Defina com o ponto na frente: `.seudominio.com.br` |
 | `BREVO_SMTP_HOST` | core-api, worker-bookings | `smtp-relay.brevo.com` | Host SMTP usado pra todo e-mail transacional (aprovação/recusa de evento, convite de equipe, confirmação de compra, estorno) |

@@ -17,6 +17,7 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import java.util.Arrays;
 import java.util.List;
 
 @Configuration
@@ -56,11 +57,21 @@ public class SecurityConfig {
         return http.build();
     }
 
-    /** allowCredentials exige origem explícita — não dá pra usar "*" quando o navegador manda cookie. */
+    /**
+     * allowCredentials exige origem explícita — não dá pra usar "*" quando o navegador manda cookie.
+     * FRONTEND_ORIGIN aceita uma lista separada por vírgula (ex: com e sem "www", ou um domínio
+     * de staging junto) — o navegador manda um Origin exato (sem barra final), então cada variante
+     * de verdade que o site responde precisa estar na lista.
+     */
     @Bean
     public CorsConfigurationSource corsConfigurationSource(@Value("${app.frontend-origin}") String frontendOrigin) {
+        List<String> allowedOrigins = Arrays.stream(frontendOrigin.split(","))
+                .map(String::strip)
+                .filter(origin -> !origin.isEmpty())
+                .toList();
+
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(List.of(frontendOrigin));
+        configuration.setAllowedOrigins(allowedOrigins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
         configuration.setAllowCredentials(true);

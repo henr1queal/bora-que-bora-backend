@@ -19,7 +19,9 @@ public class CheckoutReturnController {
     private final String frontendOrigin;
 
     public CheckoutReturnController(@Value("${app.frontend-origin}") String frontendOrigin) {
-        this.frontendOrigin = frontendOrigin;
+        // FRONTEND_ORIGIN pode vir com várias origens separadas por vírgula (pro CORS do core-api
+        // aceitar "com/sem www", por exemplo) — aqui só faz sentido UMA URL de destino, a primeira.
+        this.frontendOrigin = frontendOrigin.split(",")[0].strip();
     }
 
     @GetMapping("/checkout-return")

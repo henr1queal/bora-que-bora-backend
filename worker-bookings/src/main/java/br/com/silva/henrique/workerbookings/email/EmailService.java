@@ -25,7 +25,9 @@ public class EmailService {
                          @Value("${app.frontend-origin}") String frontendOrigin) {
         this.mailSender = mailSender;
         this.from = from;
-        this.frontendOrigin = frontendOrigin;
+        // FRONTEND_ORIGIN pode vir com várias origens separadas por vírgula (pro CORS do core-api
+        // aceitar "com/sem www", por exemplo) — aqui só faz sentido UMA URL nos links do e-mail.
+        this.frontendOrigin = frontendOrigin.split(",")[0].strip();
     }
 
     public void sendPurchaseConfirmed(String toEmail, int quantity, BigDecimal totalAmount) {

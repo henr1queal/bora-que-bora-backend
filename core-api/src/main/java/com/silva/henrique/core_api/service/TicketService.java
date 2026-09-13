@@ -71,7 +71,9 @@ public class TicketService {
         this.companyMemberRepository = companyMemberRepository;
         this.eventStaffRepository = eventStaffRepository;
         this.ticketPdfService = ticketPdfService;
-        this.frontendOrigin = frontendOrigin;
+        // FRONTEND_ORIGIN pode vir com várias origens separadas por vírgula (pro CORS do core-api
+        // aceitar "com/sem www", por exemplo) — aqui só faz sentido UMA URL no QR code do ingresso.
+        this.frontendOrigin = frontendOrigin.split(",")[0].strip();
     }
 
     /**
