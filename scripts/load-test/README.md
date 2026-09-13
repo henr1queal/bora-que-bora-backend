@@ -71,7 +71,7 @@ tentam cancelar (não têm a conta de produtor pra isso).
 | `--qtd-por-lote` | 2000 | estoque de cada lote |
 | `--demanda` | 1.2 | multiplicador sobre o estoque total (1.2 = 20% mais gente que ingresso — cenário realista de evento concorrido) |
 | `--min-qtd` / `--max-qtd` | 1 / 3 | quantidade de ingressos por reserva (varia por pessoa, como na vida real) |
-| `--max-concorrencia` | 1000 | reservas disparadas ao mesmo tempo por onda — baixe (ex: 200-300) se sua máquina der `RuntimeError: can't start new thread` |
+| `--max-concorrencia` | 1000 | reservas disparadas ao mesmo tempo por onda — baixe (ex: 200-300) se sua máquina der `RuntimeError: can't start new thread` ou `OSError: Too many open files` |
 | `--manter-evento` | (desligado) | não cancela o evento de teste no final, pra você inspecionar |
 | `--n-requests` | (calculado por `--demanda`) | quantas reservas ESTA máquina dispara — pra dividir carga entre várias máquinas |
 | `--espera-inicio` | 90 | segundos até o disparo (só quando este comando CRIA o evento) — tempo pra copiar o comando impresso pra outra(s) máquina(s) |

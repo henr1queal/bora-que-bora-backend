@@ -109,13 +109,28 @@ def forge_tokens(jwt_secret, n, min_qty, max_qty):
     return tokens
 
 
-def _book(tickets_url, event_id, ticket_type_id, barrier, token, qty):
+def _make_session(pool_size):
+    """
+    Sessão compartilhada com pool de conexão do tamanho exato da onda, e pool_block=True — sem
+    isso, cada requests.post() abriria uma conexão nova (handshake TLS incluso) e o urllib3 deixa
+    abrir MAIS conexões que o pool quando ele já está cheio (só não guarda as excedentes pra
+    reuso) — foi exatamente isso que estourou o limite de arquivos abertos do SO numa máquina com
+    ulimit mais baixo. Com pool_block=True, o pool nunca abre mais que pool_size de uma vez.
+    """
+    session = requests.Session()
+    adapter = requests.adapters.HTTPAdapter(pool_connections=1, pool_maxsize=pool_size, pool_block=True)
+    session.mount("http://", adapter)
+    session.mount("https://", adapter)
+    return session
+
+
+def _book(session, tickets_url, event_id, ticket_type_id, barrier, token, qty):
     barrier.wait()
     t0 = time.perf_counter()
     try:
-        r = requests.post(f"{tickets_url}/tickets/booking",
-                           json={"eventId": event_id, "ticketTypeId": ticket_type_id, "quantity": qty},
-                           headers={"Authorization": f"Bearer {token}"}, timeout=30)
+        r = session.post(f"{tickets_url}/tickets/booking",
+                          json={"eventId": event_id, "ticketTypeId": ticket_type_id, "quantity": qty},
+                          headers={"Authorization": f"Bearer {token}"}, timeout=30)
         return (r.status_code, r.text[:150], (time.perf_counter() - t0) * 1000)
     except Exception as e:
         return (-1, str(e), (time.perf_counter() - t0) * 1000)
@@ -130,6 +145,7 @@ def run_burst(tickets_url, event_id, ticket_type_id, tokens, max_concurrency):
     concentrada no tempo, não uma fila espaçada.
     """
     threading.stack_size(512 * 1024)
+    session = _make_session(max_concurrency)
     results = []
     wall_t0 = time.perf_counter()
     n_waves = -(-len(tokens) // max_concurrency)  # ceil division
@@ -140,7 +156,7 @@ def run_burst(tickets_url, event_id, ticket_type_id, tokens, max_concurrency):
         wave = tokens[i:i + max_concurrency]
         barrier = threading.Barrier(len(wave))
         with ThreadPoolExecutor(max_workers=len(wave)) as pool:
-            futures = [pool.submit(_book, tickets_url, event_id, ticket_type_id, barrier, tok, qty)
+            futures = [pool.submit(_book, session, tickets_url, event_id, ticket_type_id, barrier, tok, qty)
                        for tok, qty in wave]
             for fut in as_completed(futures):
                 results.append(fut.result())
