@@ -1,8 +1,15 @@
-# Compose da VPS de BANCO — sobe só Postgres e Redis. Ver README.md, seção "Deploy em produção
+# Compose da VPS de BANCO — sobe só Postgres. O Redis mudou pra VPS de aplicação (ver
+# docker-compose.app.yml): é usado no caminho quente de reserva de ingresso, junto dos serviços
+# que o chamam evita um salto de rede extra em cada requisição, e não tem motivo pra ficar perto
+# do Postgres (não é dado durável, é cache/lock/fila). Ver README.md, seção "Deploy em produção
 # (duas VPS)" pro passo a passo completo (rede privada/WireGuard, firewall, checklist).
 #
-# IMPORTANTE: as portas abaixo são publicadas só no endereço de DB_BIND_ADDRESS (a interface de
-# rede privada desta própria VPS, nunca 0.0.0.0) — sem isso, o banco fica acessível pela internet
+# Se a VPS de banco já for compartilhada com outro projeto (Postgres nativo já rodando, sem
+# Docker), este arquivo nem chega a ser usado — só crie o banco/usuário deste projeto dentro do
+# Postgres que já existe (ver README).
+#
+# IMPORTANTE: a porta abaixo é publicada só no endereço de DB_BIND_ADDRESS (a interface de rede
+# privada desta própria VPS, nunca 0.0.0.0) — sem isso, o banco fica acessível pela internet
 # pública. Complementar sempre com firewall (ver README).
 services:
   postgres-shard-1:
@@ -15,13 +22,6 @@ services:
       - "${DB_BIND_ADDRESS:?defina DB_BIND_ADDRESS no .env - IP desta VPS na rede privada, nunca 0.0.0.0}:5432:5432"
     volumes:
       - postgres_shard1_data:/var/lib/postgresql/data
-    restart: unless-stopped
-
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "${DB_BIND_ADDRESS:?defina DB_BIND_ADDRESS no .env - IP desta VPS na rede privada, nunca 0.0.0.0}:6379:6379"
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?defina REDIS_PASSWORD no .env}
     restart: unless-stopped
 
 volumes:

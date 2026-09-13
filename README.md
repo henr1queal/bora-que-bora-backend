@@ -126,7 +126,7 @@ A URL do ngrok muda a cada restart do container (plano free) — repita os passo
 | `STOCK_RECONCILIATION_INTERVAL_MS` | core-api | 600000 (10 min) | De quanto em quanto tempo o job compara Redis×Postgres e loga discrepância (só visibilidade, não corrige sozinho) |
 | `POSTGRES_HOST` / `POSTGRES_PORT` | core-api, worker-bookings | localhost / 5431 | Dentro do compose: `postgres-shard-1` / `5432` |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` | core-api, worker-bookings, postgres-shard-1 | **obrigatório** | Credenciais do Postgres — gere a senha com `openssl rand -hex 20`. Sem fallback: recusa subir sem elas |
-| `REDIS_HOST` | core-api, tickets-api | localhost | Dentro do compose: `redis` |
+| `REDIS_HOST` | core-api, tickets-api, worker-bookings | localhost | Nome do serviço dentro do compose (`redis`) — em produção já vem fixo assim no `docker-compose.app.yml`, não precisa configurar |
 | `REDIS_PASSWORD` | core-api, tickets-api, worker-bookings, redis | **obrigatório** | Senha do Redis (`requirepass`) — gere com `openssl rand -hex 20`. Sem fallback: recusa subir sem ela. Também usado pela mensageria via Redis Streams |
 | `REDIS_DATABASE` | core-api, tickets-api, worker-bookings | 0 | Índice lógico do Redis (0-15) — só mude se o Redis daquela VPS já for compartilhado com outra aplicação (evita colisão de chave). Os 3 serviços precisam usar o **mesmo** valor entre si |
 | `REDIS_LETTUCE_POOL_ENABLED` | tickets-api | `false` | Pool de conexão real do Lettuce em vez de 1 conexão compartilhada — desligado por padrão (validado sob carga sem isso), ligar só se um teste de carga (`scripts/load-test/`) mostrar necessidade real |
@@ -136,10 +136,12 @@ A URL do ngrok muda a cada restart do container (plano free) — repita os passo
 
 O `docker-compose.yml` da raiz é só pra **desenvolvimento local** (tudo numa máquina só, com `SPRING_PROFILES_ACTIVE=dev` ligando o seeder de dados de teste). Produção usa dois arquivos separados:
 
-- **`docker-compose.app.yml`** (VPS de aplicação): `nginx`, `tickets-api`, `core-api`, `worker-bookings`. Usa `.env.app.example` como base.
-- **`docker-compose.db.yml`** (VPS de banco): `postgres-shard-1`, `redis`. Usa `.env.db.example` como base.
+- **`docker-compose.app.yml`** (VPS de aplicação): `nginx`, `redis`, `tickets-api`, `core-api`, `worker-bookings`. Usa `.env.app.example` como base.
+- **`docker-compose.db.yml`** (VPS de banco): só `postgres-shard-1`. Usa `.env.db.example` como base.
 
-Os dois se enxergam só pela rede privada entre as VPS — nenhum dos dois expõe Postgres/Redis pra internet pública.
+O Redis mora na VPS de aplicação, não na de banco: é usado no caminho quente de reserva de ingresso (lock de estoque, fila de streams), junto dos serviços que o chamam — evita um salto de rede extra em cada requisição de compra. Não é dado durável (Postgres é a fonte de verdade), então não precisa estar perto dele. Só o Postgres cruza a rede entre as duas VPS; nenhuma delas expõe banco pra internet pública.
+
+Se a VPS de banco já for compartilhada com outro projeto (Postgres nativo já rodando, sem Docker) — comum em VPS que você já usa pra outra coisa — `docker-compose.db.yml` nem chega a ser necessário: crie um usuário e um banco só deste projeto dentro do Postgres que já existe (`CREATE USER`/`CREATE DATABASE ... OWNER ...`) e aponte `DB_HOST`/`POSTGRES_USER`/`POSTGRES_PASSWORD` pra isso.
 
 ### 1. Rede privada entre as duas VPS
 
@@ -183,32 +185,38 @@ Em ambas: `sudo wg-quick up wg0` (e `sudo systemctl enable wg-quick@wg0` pra per
 
 ### 2. Firewall na VPS de banco
 
-Além do bind em `DB_BIND_ADDRESS` (que já restringe a interface), reforce com firewall — só a VPS de aplicação pode alcançar 5432/6379:
+Só o Postgres (5432) precisa ser alcançável pela VPS de aplicação agora (Redis não mora mais aqui). Além do bind em `DB_BIND_ADDRESS` (que já restringe a interface), reforce com firewall — só a VPS de aplicação pode alcançar 5432:
 
 ```bash
 sudo ufw default deny incoming
 sudo ufw allow from <IP privado da VPS de aplicação> to any port 5432 proto tcp
-sudo ufw allow from <IP privado da VPS de aplicação> to any port 6379 proto tcp
 sudo ufw allow 22/tcp   # SSH — ajuste pro seu caso (idealmente restrito por IP também)
 sudo ufw enable
 ```
 
+**Cuidado com `ufw`/`iptables` direto na instância** — uma regra errada pode derrubar seu próprio acesso SSH e travar a VPS. Numa VPS de nuvem (OCI, AWS, Azure, GCP...), prefira o firewall **da própria nuvem** (Security List/Security Group, configurado pelo painel web) em vez de `ufw`: ele nunca tranca o SSH por engano (é uma camada fora da instância, dá pra desfazer pelo painel mesmo que a instância pare de responder), e o efeito é o mesmo — restringir a origem que pode alcançar cada porta. Se a VPS de banco já for compartilhada com outro projeto (Postgres nativo já rodando), adicione uma regra nova pra porta 5432 liberando só o IP público da VPS de aplicação — sem mexer nas regras que já existem pros outros projetos.
+
 ### 3. Checklist de deploy (primeira vez)
 
 **Na VPS de banco:**
-1. Instalar Docker + Docker Compose.
+1. Instalar Docker + Docker Compose (se a VPS não tiver um Postgres nativo já rodando pra outro projeto — nesse caso, pule pro item 4).
 2. Configurar rede privada/WireGuard (passo 1 acima) — anotar o IP privado desta VPS.
-3. Clonar o repositório.
-4. `cp .env.db.example .env` e preencher: `DB_BIND_ADDRESS` (IP privado desta VPS), `POSTGRES_PASSWORD`/`REDIS_PASSWORD` (gerar com `openssl rand -hex 20` cada).
-5. Configurar firewall (passo 2 acima).
-6. `docker compose -f docker-compose.db.yml up -d --build`.
-7. Confirmar que `docker compose -f docker-compose.db.yml ps` mostra os dois serviços `Up`, e que **não** dá pra conectar em 5432/6379 a partir de fora da rede privada (testar de outra máquina, ou `nmap` no IP público).
+3. Clonar o repositório (só necessário se for usar `docker-compose.db.yml`; se for reaproveitar um Postgres nativo já existente, pule esse passo).
+4. **Postgres via Docker**: `cp .env.db.example .env` e preencher `DB_BIND_ADDRESS` (IP privado desta VPS) e `POSTGRES_PASSWORD` (gerar com `openssl rand -hex 20`); depois `docker compose -f docker-compose.db.yml up -d --build`.
+   **Postgres nativo já existente**: crie um banco e um usuário só deste projeto, sem reaproveitar credenciais de outro projeto:
+   ```sql
+   sudo -u postgres psql
+   CREATE USER worldcup_app WITH ENCRYPTED PASSWORD 'gere-uma-senha-forte';
+   CREATE DATABASE db_worldcup_shard1 OWNER worldcup_app;
+   ```
+5. Configurar firewall (passo 2 acima) — pela nuvem, não por `ufw`, se a VPS já tiver outros serviços rodando.
+6. Confirmar que **não** dá pra conectar em 5432 a partir de fora da rede privada/IP liberado (testar de outra máquina, ou `nmap` no IP público).
 
 **Na VPS de aplicação:**
 1. Instalar Docker + Docker Compose.
 2. Configurar rede privada/WireGuard (mesmo passo, IP privado desta VPS deve bater com o `AllowedIPs`/config acima).
 3. Clonar o repositório.
-4. `cp .env.app.example .env` e preencher **todas** as variáveis obrigatórias: `DB_HOST` (IP privado da VPS de banco), `POSTGRES_USER`/`POSTGRES_PASSWORD`/`REDIS_PASSWORD` (os **mesmos** valores da VPS de banco), `JWT_SECRET` (gerar com `openssl rand -base64 48`), `FRONTEND_ORIGIN` (domínio real do frontend), `ASAAS_API_KEY` (chave de **produção**, não sandbox), `ASAAS_PUBLIC_URL` (domínio público desta VPS — sem ngrok, a VPS já é pública), `ASAAS_WEBHOOK_AUTH_TOKEN` (gerar com `openssl rand -hex 32`).
+4. `cp .env.app.example .env` e preencher **todas** as variáveis obrigatórias: `DB_HOST` (IP/endereço onde o Postgres da VPS de banco escuta), `POSTGRES_USER`/`POSTGRES_PASSWORD` (o usuário/banco criado no passo 4 acima), `REDIS_PASSWORD` (gerar um valor **novo**, com `openssl rand -hex 20` — o Redis roda nesta própria VPS agora, não precisa bater com nada da VPS de banco), `JWT_SECRET` (gerar com `openssl rand -base64 48`), `FRONTEND_ORIGIN` (domínio real do frontend), `ASAAS_API_KEY` (chave de **produção**, não sandbox), `ASAAS_PUBLIC_URL` (domínio público desta VPS — sem ngrok, a VPS já é pública), `ASAAS_WEBHOOK_AUTH_TOKEN` (gerar com `openssl rand -hex 32`).
 5. **Apontar o domínio pra essa VPS e configurar HTTPS** — o `nginx` do compose já redireciona HTTP→HTTPS e roteia `/tickets/*` (tickets-api), `/webhooks/*` e `/checkout-return` (worker-bookings), e tudo o mais (core-api) pro mesmo domínio. Duas opções de certificado:
    - **Cloudflare (recomendado)**: mude os nameservers do domínio pra Cloudflare, crie um registro `A` (proxy/nuvem laranja ligada) apontando pro IP desta VPS, defina o modo SSL/TLS como **"Full (strict)"**, e gere um certificado em SSL/TLS → Origin Server → Create Certificate (válido por até 15 anos, sem renovação manual). Salve os dois arquivos como `config/certs/origin.pem` e `config/certs/origin.key`.
    - **Sem Cloudflare**: aponte o registro `A` do domínio direto pro IP da VPS e gere um certificado com Certbot/Let's Encrypt; copie `fullchain.pem`/`privkey.pem` pra `config/certs/origin.pem`/`origin.key` (e lembre de renovar a cada ~90 dias).

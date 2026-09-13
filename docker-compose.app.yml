@@ -1,6 +1,11 @@
-# Compose da VPS de APLICAÇÃO — nginx, tickets-api, core-api, worker-bookings. Postgres/Redis
-# rodam na outra VPS (ver docker-compose.db.yml) — DB_HOST abaixo precisa ser o IP dessa VPS na
+# Compose da VPS de APLICAÇÃO — nginx, tickets-api, core-api, worker-bookings, e Redis. Postgres
+# roda na outra VPS (ver docker-compose.db.yml) — DB_HOST abaixo precisa ser o IP dessa VPS na
 # rede privada (nunca o IP público). Ver README.md, seção "Deploy em produção (duas VPS)".
+#
+# Redis mora aqui, não na VPS de banco: é usado no caminho quente de reserva de ingresso (lock de
+# estoque, fila de streams) — ficar na mesma máquina/rede interna dos serviços que o chamam evita
+# um salto de rede a mais em cada requisição de compra. Não é dado durável (Postgres é a fonte de
+# verdade), então não precisa estar perto dele.
 #
 # Sem SPRING_PROFILES_ACTIVE=dev de propósito: o profile "dev" liga o seeder de dados de teste no
 # core-api e faz o ProductionConfigValidator ficar calado sobre COOKIE_SECURE/FRONTEND_ORIGIN mal
@@ -21,6 +26,14 @@ services:
       - worker-bookings
     restart: unless-stopped
 
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?defina REDIS_PASSWORD no .env}
+    volumes:
+      - redis_data:/data
+    # sem "ports:" — só os 3 serviços abaixo, pela rede interna do compose, precisam alcançar isso.
+    restart: unless-stopped
+
   tickets-api:
     build:
       context: ./tickets-api
@@ -29,10 +42,12 @@ services:
       # musl (Alpine) tem um bug conhecido na resolução dupla IPv4/IPv6 contra o DNS interno do
       # Docker — força a JVM a só resolver IPv4, evitando o UnknownHostException intermitente.
       - JDK_JAVA_OPTIONS=-Djava.net.preferIPv4Stack=true
-      - REDIS_HOST=${DB_HOST:?defina DB_HOST no .env - IP privado da VPS de banco}
+      - REDIS_HOST=redis
       - REDIS_PASSWORD=${REDIS_PASSWORD:?defina REDIS_PASSWORD no .env}
       - REDIS_DATABASE=${REDIS_DATABASE:-0}
       - JWT_SECRET=${JWT_SECRET:?defina JWT_SECRET no .env (minimo 32 bytes) - sem isso o core-api e o tickets-api nao sobem}
+    depends_on:
+      - redis
     # sem "ports:" de propósito — só o nginx precisa alcançar este serviço, pela rede interna do
     # compose (nome do serviço = hostname); nada além de 80/443 do nginx fica exposto pra internet.
     restart: unless-stopped
@@ -46,7 +61,7 @@ services:
       - POSTGRES_PORT=${DB_POSTGRES_PORT:-5432}
       - POSTGRES_USER=${POSTGRES_USER:?defina POSTGRES_USER no .env}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
-      - REDIS_HOST=${DB_HOST:?defina DB_HOST no .env - IP privado da VPS de banco}
+      - REDIS_HOST=redis
       - REDIS_PASSWORD=${REDIS_PASSWORD:?defina REDIS_PASSWORD no .env}
       - REDIS_DATABASE=${REDIS_DATABASE:-0}
       - JWT_SECRET=${JWT_SECRET:?defina JWT_SECRET no .env (minimo 32 bytes) - sem isso o core-api e o tickets-api nao sobem}
@@ -64,6 +79,8 @@ services:
       - OCI_S3_ACCESS_KEY=${OCI_S3_ACCESS_KEY:-}
       - OCI_S3_SECRET_KEY=${OCI_S3_SECRET_KEY:-}
       - OCI_S3_PUBLIC_URL_BASE=${OCI_S3_PUBLIC_URL_BASE:-}
+    depends_on:
+      - redis
     # sem "ports:" — alcançado só pelo nginx, pela rede interna do compose (ver nginx acima).
     restart: unless-stopped
 
@@ -77,7 +94,7 @@ services:
       - POSTGRES_PORT=${DB_POSTGRES_PORT:-5432}
       - POSTGRES_USER=${POSTGRES_USER:?defina POSTGRES_USER no .env}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
-      - REDIS_HOST=${DB_HOST:?defina DB_HOST no .env - IP privado da VPS de banco}
+      - REDIS_HOST=redis
       - REDIS_PASSWORD=${REDIS_PASSWORD:?defina REDIS_PASSWORD no .env}
       - REDIS_DATABASE=${REDIS_DATABASE:-0}
       - FRONTEND_ORIGIN=${FRONTEND_ORIGIN:?defina FRONTEND_ORIGIN no .env - dominio real do frontend em producao}
@@ -92,5 +109,10 @@ services:
       - ASAAS_CHECKOUT_MINUTES_TO_EXPIRE=${ASAAS_CHECKOUT_MINUTES_TO_EXPIRE:-30}
       - ASAAS_PUBLIC_URL=${ASAAS_PUBLIC_URL:?defina ASAAS_PUBLIC_URL no .env - dominio publico real desta VPS, sem ngrok}
       - ASAAS_WEBHOOK_AUTH_TOKEN=${ASAAS_WEBHOOK_AUTH_TOKEN:?defina ASAAS_WEBHOOK_AUTH_TOKEN no .env - sem isso o worker-bookings nao sobe}
+    depends_on:
+      - redis
     # sem "ports:" — alcançado só pelo nginx, pela rede interna do compose (ver nginx acima).
     restart: unless-stopped
+
+volumes:
+  redis_data:
