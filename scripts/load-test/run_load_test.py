@@ -282,7 +282,7 @@ def main():
               f"    --n-requests {n_requests} --start-em {start_em}")
         args.start_em = start_em
 
-    if args.start_em:
+    if args.start_em is not None:
         wait_until(args.start_em)
 
     print(f"\nGerando {n_requests} tokens forjados (quantidade {args.min_qtd}-{args.max_qtd} por reserva)...")
