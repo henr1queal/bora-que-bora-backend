@@ -43,6 +43,26 @@ conferir o Redis diretamente e segue em frente (o Redis não fica exposto fora d
 **Rode isso só quando NÃO houver cliente real comprando ao vivo.** É o teste certo pra fazer
 logo depois do deploy, antes de anunciar a venda de um evento de verdade — não durante.
 
+## Rodando de mais de uma máquina ao mesmo tempo
+
+Pra somar a carga de duas (ou mais) máquinas contra o mesmo evento/lote, sem cada uma criar o
+seu próprio: rode o comando normal numa máquina (a "criadora"). Ela imprime um comando pronto,
+tipo:
+
+```
+python3 run_load_test.py --event-id <uuid> --ticket-type-id <uuid> --n-requests 4000 --start-em 1234567890
+```
+
+Copie esse comando (com as mesmas variáveis de ambiente `CORE_API_URL`/`TICKETS_API_URL`/
+`JWT_SECRET`) pra outra(s) máquina(s) e rode antes do horário (`--start-em`, em epoch/unix time)
+chegar — cada máquina espera sozinha até esse instante exato (não precisa as máquinas se
+enxergarem entre si, só os relógios estarem razoavelmente sincronizados, o que já é o padrão via
+NTP). `--espera-inicio` (default 90s) controla quanto tempo você tem pra copiar o comando antes
+do disparo.
+
+Quem **cria** o evento é quem cancela no final — as execuções que só anexam (`--event-id`) não
+tentam cancelar (não têm a conta de produtor pra isso).
+
 ### Parâmetros
 
 | Flag | Default | O que ajusta |
@@ -53,6 +73,10 @@ logo depois do deploy, antes de anunciar a venda de um evento de verdade — nã
 | `--min-qtd` / `--max-qtd` | 1 / 3 | quantidade de ingressos por reserva (varia por pessoa, como na vida real) |
 | `--max-concorrencia` | 1000 | reservas disparadas ao mesmo tempo por onda — baixe (ex: 200-300) se sua máquina der `RuntimeError: can't start new thread` |
 | `--manter-evento` | (desligado) | não cancela o evento de teste no final, pra você inspecionar |
+| `--n-requests` | (calculado por `--demanda`) | quantas reservas ESTA máquina dispara — pra dividir carga entre várias máquinas |
+| `--espera-inicio` | 90 | segundos até o disparo (só quando este comando CRIA o evento) — tempo pra copiar o comando impresso pra outra(s) máquina(s) |
+| `--start-em` | (impresso pelo comando criador) | horário exato de disparo, em epoch/unix time |
+| `--event-id` / `--ticket-type-id` | (nenhum) | anexa a um evento já criado por outra execução, em vez de criar um novo |
 
 Pra simular o "evento de 10 mil vagas" que você mencionou: `--lotes 5 --qtd-por-lote 2000` (5×2000=10000) com `--demanda 1.3` ou mais, se quiser simular bastante gente disputando.
 

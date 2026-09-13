@@ -150,7 +150,7 @@ def run_burst(tickets_url, event_id, ticket_type_id, tokens, max_concurrency):
     return results, wall_elapsed
 
 
-def report(results, wall_elapsed, total_stock):
+def report(results, wall_elapsed, total_stock, stock_is_known=True):
     by_status = {}
     for status, body, elapsed in results:
         by_status.setdefault(status, []).append((body, elapsed))
@@ -165,13 +165,29 @@ def report(results, wall_elapsed, total_stock):
         print("  exemplo:", items[0][0])
 
     successes = len(by_status.get(200, []))
-    print(f"\n=== {successes} reservas confirmadas (estoque total ofertado: {total_stock}) ===")
+    if stock_is_known:
+        print(f"\n=== {successes} reservas confirmadas (estoque total ofertado: {total_stock}) ===")
+    else:
+        print(f"\n=== {successes} reservas confirmadas por ESTA execução (estoque total do evento "
+              f"desconhecido aqui — quem criou o evento sabe o total real; some com o resultado de lá) ===")
     errors = [s for s in by_status if isinstance(s, int) and (s == -1 or s >= 500)]
     if errors:
         print(f"\n*** ATENÇÃO: {sum(len(by_status[s]) for s in errors)} erros de conexão/servidor "
               f"(status {errors}) — investigar antes de considerar o teste limpo. ***")
     else:
         print("\nNenhum erro de conexão/timeout/5xx — o sistema respondeu a todas as tentativas.")
+
+
+def wait_until(start_epoch):
+    """Espera até o instante combinado — é assim que duas (ou mais) máquinas disparam juntas: um
+    Barrier só sincroniza threads na MESMA máquina, então entre máquinas o combinado é um horário
+    absoluto (relógio do sistema, sincronizado por NTP na prática — erro de 1-2s é irrelevante aqui)."""
+    delta = start_epoch - time.time()
+    if delta <= 0:
+        print(f"\nAVISO: o horário combinado ({time.ctime(start_epoch)}) já passou — disparando agora.")
+        return
+    print(f"\nAguardando até {time.ctime(start_epoch)} ({delta:.0f}s a partir de agora)...")
+    time.sleep(delta)
 
 
 def check_redis_leftover(redis_host, redis_port, redis_password, batch_ids):
@@ -199,6 +215,20 @@ def main():
                              "baixe esse número se sua máquina der 'RuntimeError: can't start new thread')")
     parser.add_argument("--manter-evento", action="store_true",
                         help="não cancela o evento de teste no final (default: cancela)")
+    parser.add_argument("--n-requests", type=int, default=None,
+                        help="quantas reservas ESTA máquina dispara — sobrepõe o cálculo por --demanda "
+                             "(útil pra dividir a carga entre várias máquinas apontando pro mesmo evento)")
+    parser.add_argument("--espera-inicio", type=int, default=90,
+                        help="segundos até o disparo, contados a partir de agora (default 90) — só usado "
+                             "quando este comando CRIA o evento; dá tempo de copiar o comando impresso pra "
+                             "outra(s) máquina(s) antes do horário combinado chegar")
+    parser.add_argument("--start-em", type=int, default=None,
+                        help="horário exato de disparo, em epoch/unix time (segundos) — use o valor impresso "
+                             "pelo comando que criou o evento, pra disparar junto com ele")
+    parser.add_argument("--event-id", default=None,
+                        help="anexa a um evento de teste JÁ CRIADO por outra execução, em vez de criar um novo "
+                             "— use junto com --ticket-type-id e --n-requests (o comando impresso já monta isso)")
+    parser.add_argument("--ticket-type-id", default=None, help="usado junto com --event-id")
     args = parser.parse_args()
 
     core_url = env_or_fail("CORE_API_URL").rstrip("/")
@@ -209,24 +239,47 @@ def main():
     redis_password = os.environ.get("REDIS_PASSWORD")
 
     print(f"Alvo: core_api={core_url} tickets_api={tickets_url}")
-    print("Isso cria um evento de teste real (DRAFT) e reservas de verdade contra esse alvo.")
+    print("Isso cria (ou usa) um evento de teste real e reservas de verdade contra esse alvo.")
     print("Prossiga só se este NÃO for um ambiente com clientes reais comprando agora.\n")
 
     total_stock = args.lotes * args.qtd_por_lote
-    n_requests = int(total_stock * args.demanda)
+    n_requests = args.n_requests if args.n_requests is not None else int(total_stock * args.demanda)
+    producer_token = None
 
-    print(f"Criando evento com {args.lotes} lote(s) de {args.qtd_por_lote} (estoque total {total_stock})...")
-    event_id, ticket_type_id, batch_ids, producer_token = setup_event(core_url, args.lotes, args.qtd_por_lote)
-    print(f"  eventId={event_id}")
+    if args.event_id:
+        # Modo "anexar" — outra execução já criou o evento; só dispara reservas contra ele.
+        if not args.ticket_type_id:
+            print("ERRO: --event-id exige também --ticket-type-id.", file=sys.stderr)
+            sys.exit(1)
+        event_id, ticket_type_id = args.event_id, args.ticket_type_id
+        batch_ids = []  # não temos os IDs de lote aqui — a checagem de Redis é opcional mesmo
+        print(f"Anexando ao evento existente {event_id} (sem criar nada novo).")
+    else:
+        print(f"Criando evento com {args.lotes} lote(s) de {args.qtd_por_lote} (estoque total {total_stock})...")
+        event_id, ticket_type_id, batch_ids, producer_token = setup_event(core_url, args.lotes, args.qtd_por_lote)
+        print(f"  eventId={event_id}")
 
-    print(f"Gerando {n_requests} tokens forjados (quantidade {args.min_qtd}-{args.max_qtd} por reserva)...")
+        start_em = args.start_em or int(time.time() + args.espera_inicio)
+        print(f"\nPra disparar de OUTRA máquina ao mesmo tempo, rode lá (ajustando --n-requests como quiser):")
+        print(f"  CORE_API_URL={core_url} TICKETS_API_URL={tickets_url} JWT_SECRET=... \\\n"
+              f"  python3 run_load_test.py --event-id {event_id} --ticket-type-id {ticket_type_id} \\\n"
+              f"    --n-requests {n_requests} --start-em {start_em}")
+        args.start_em = start_em
+
+    if args.start_em:
+        wait_until(args.start_em)
+
+    print(f"\nGerando {n_requests} tokens forjados (quantidade {args.min_qtd}-{args.max_qtd} por reserva)...")
     tokens = forge_tokens(jwt_secret, n_requests, args.min_qtd, args.max_qtd)
 
     results, wall_elapsed = run_burst(tickets_url, event_id, ticket_type_id, tokens, args.max_concorrencia)
-    report(results, wall_elapsed, total_stock)
-    check_redis_leftover(redis_host, redis_port, redis_password, batch_ids)
+    report(results, wall_elapsed, total_stock, stock_is_known=(args.event_id is None))
+    if batch_ids:
+        check_redis_leftover(redis_host, redis_port, redis_password, batch_ids)
 
-    if not args.manter_evento:
+    if producer_token is None:
+        print(f"\nEste comando anexou a um evento criado por outra execução — quem criou é quem cancela.")
+    elif not args.manter_evento:
         requests.post(f"{core_url}/events/{event_id}/cancel",
                       headers={"Authorization": f"Bearer {producer_token}"})
         print(f"\nEvento de teste {event_id} cancelado.")
