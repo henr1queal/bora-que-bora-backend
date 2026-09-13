@@ -9,25 +9,36 @@ mesmo segundo, o que acontece?"** — sem esperar isso acontecer de verdade com 
    sequenciais — exatamente como um evento de verdade com "lote 1", "lote 2" etc.
 2. Gera milhares de compradores **distintos e válidos** sem precisar cadastrar ninguém de verdade
    (ver "Por que tokens forjados?" abaixo).
-3. Dispara todas as reservas **no mesmo instante** (usa um `Barrier` — todo mundo só sai da
-   largada depois que a última thread estiver pronta) contra `POST /tickets/booking`.
+3. Dispara as reservas em **ondas** de até `--max-concorrencia` (default 1000) — dentro de cada
+   onda, todo mundo sai exatamente junto (`Barrier`); entre ondas, sem sincronização, uma atrás da
+   outra. Isso evita estourar o limite de threads da sua máquina (cada uma tem um teto diferente)
+   sem perder o essencial: uma rajada bem concentrada no tempo contra `POST /tickets/booking`.
 4. Mostra: quantas reservas foram confirmadas, quantas falharam (e por quê), latência
    (p50/p95/p99/máxima) por tipo de resposta, e confere no Redis se sobrou estoque não vendido.
 5. Cancela o evento de teste no final (a menos que você passe `--manter-evento`).
 
-## Como rodar (na VPS, depois de subir a stack)
+## Como rodar
+
+De preferência **de fora da VPS** (do seu computador, por exemplo) — assim o teste passa pelo
+caminho real que um comprador percorre (Cloudflare incluso), não um atalho local.
+
+Em sistemas Linux mais novos, `pip install` direto no sistema é bloqueado — use um ambiente
+virtual:
 
 ```bash
-pip install -r requirements.txt   # ou: pip install --user -r requirements.txt
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
 
-export CORE_API_URL=http://localhost:8081      # ajuste pro endereço real
-export TICKETS_API_URL=http://localhost:8080   # ajuste pro endereço real
-export JWT_SECRET='<o mesmo valor de JWT_SECRET do seu .env>'
-export REDIS_HOST=localhost                     # IP da VPS de banco, se for arquitetura de 2 VPS
-export REDIS_PASSWORD='<o mesmo valor de REDIS_PASSWORD do seu .env>'
+export CORE_API_URL=https://api.seudominio.com
+export TICKETS_API_URL=https://api.seudominio.com
+export JWT_SECRET='<o mesmo valor de JWT_SECRET do .env da VPS de aplicação>'
 
 python3 run_load_test.py --lotes 5 --qtd-por-lote 2000 --demanda 1.2
 ```
+
+`REDIS_HOST`/`REDIS_PASSWORD` são opcionais — sem eles, o script só avisa que não conseguiu
+conferir o Redis diretamente e segue em frente (o Redis não fica exposto fora da VPS de propósito).
 
 **Rode isso só quando NÃO houver cliente real comprando ao vivo.** É o teste certo pra fazer
 logo depois do deploy, antes de anunciar a venda de um evento de verdade — não durante.
@@ -40,6 +51,7 @@ logo depois do deploy, antes de anunciar a venda de um evento de verdade — nã
 | `--qtd-por-lote` | 2000 | estoque de cada lote |
 | `--demanda` | 1.2 | multiplicador sobre o estoque total (1.2 = 20% mais gente que ingresso — cenário realista de evento concorrido) |
 | `--min-qtd` / `--max-qtd` | 1 / 3 | quantidade de ingressos por reserva (varia por pessoa, como na vida real) |
+| `--max-concorrencia` | 1000 | reservas disparadas ao mesmo tempo por onda — baixe (ex: 200-300) se sua máquina der `RuntimeError: can't start new thread` |
 | `--manter-evento` | (desligado) | não cancela o evento de teste no final, pra você inspecionar |
 
 Pra simular o "evento de 10 mil vagas" que você mencionou: `--lotes 5 --qtd-por-lote 2000` (5×2000=10000) com `--demanda 1.3` ou mais, se quiser simular bastante gente disputando.

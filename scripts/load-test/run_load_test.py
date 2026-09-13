@@ -9,15 +9,18 @@ gera tokens JWT válidos SEM passar por /auth/register (assinados com o mesmo JW
 aplicação) — é a única forma prática de simular milhares de compradores distintos sem esperar
 milhares de cadastros reais (bcrypt é propositalmente lento).
 
-USO (rodar de dentro da própria VPS, ou de uma máquina com acesso direto às portas):
+USO (de preferência de FORA da VPS — do seu computador, por exemplo — pra testar o caminho real
+que um comprador percorre, Cloudflare incluso; rodar de dentro da VPS testa só o atalho local):
 
+    python3 -m venv venv && source venv/bin/activate
     pip install -r requirements.txt
-    export CORE_API_URL=http://localhost:8081       # ajuste pro real
-    export TICKETS_API_URL=http://localhost:8080     # ajuste pro real
+    export CORE_API_URL=https://api.seudominio.com
+    export TICKETS_API_URL=https://api.seudominio.com
     export JWT_SECRET='<mesmo valor do .env da aplicação>'
-    export REDIS_HOST=localhost                       # IP da VPS de banco, se for o caso
-    export REDIS_PASSWORD='<mesmo valor do .env>'
     python3 run_load_test.py --lotes 5 --qtd-por-lote 2000 --demanda 1.2
+
+Se der "RuntimeError: can't start new thread", sua máquina não aguenta tantas threads
+simultâneas — baixe --max-concorrencia (default 1000; tente 200-300 se persistir).
 
 IMPORTANTE: roda contra o ambiente que você apontar. Rode isso ANTES de anunciar vendas de
 verdade pro público — não durante um evento real com clientes de verdade comprando.
@@ -106,28 +109,43 @@ def forge_tokens(jwt_secret, n, min_qty, max_qty):
     return tokens
 
 
-def run_burst(tickets_url, event_id, ticket_type_id, tokens):
-    barrier = threading.Barrier(len(tokens))
+def _book(tickets_url, event_id, ticket_type_id, barrier, token, qty):
+    barrier.wait()
+    t0 = time.perf_counter()
+    try:
+        r = requests.post(f"{tickets_url}/tickets/booking",
+                           json={"eventId": event_id, "ticketTypeId": ticket_type_id, "quantity": qty},
+                           headers={"Authorization": f"Bearer {token}"}, timeout=30)
+        return (r.status_code, r.text[:150], (time.perf_counter() - t0) * 1000)
+    except Exception as e:
+        return (-1, str(e), (time.perf_counter() - t0) * 1000)
+
+
+def run_burst(tickets_url, event_id, ticket_type_id, tokens, max_concurrency):
+    """
+    Dispara em "ondas" de até max_concurrency threads — dentro de cada onda, todo mundo é
+    sincronizado por um Barrier (sai exatamente junto); entre ondas, não há sincronização (a
+    próxima começa assim que a anterior termina). Isso evita estourar o limite de threads do SO
+    (cada máquina tem um teto diferente) sem perder o essencial do teste: uma rajada bem
+    concentrada no tempo, não uma fila espaçada.
+    """
     threading.stack_size(512 * 1024)
-
-    def book(token, qty):
-        barrier.wait()
-        t0 = time.perf_counter()
-        try:
-            r = requests.post(f"{tickets_url}/tickets/booking",
-                               json={"eventId": event_id, "ticketTypeId": ticket_type_id, "quantity": qty},
-                               headers={"Authorization": f"Bearer {token}"}, timeout=30)
-            return (r.status_code, r.text[:150], (time.perf_counter() - t0) * 1000)
-        except Exception as e:
-            return (-1, str(e), (time.perf_counter() - t0) * 1000)
-
-    print(f"\nDisparando {len(tokens)} reservas concorrentes (mesmo instante, via barrier)...")
-    wall_t0 = time.perf_counter()
     results = []
-    with ThreadPoolExecutor(max_workers=len(tokens)) as pool:
-        futures = [pool.submit(book, tok, qty) for tok, qty in tokens]
-        for fut in as_completed(futures):
-            results.append(fut.result())
+    wall_t0 = time.perf_counter()
+    n_waves = -(-len(tokens) // max_concurrency)  # ceil division
+    print(f"\nDisparando {len(tokens)} reservas em {n_waves} onda(s) de até {max_concurrency} "
+          f"(cada onda sai toda junta; entre ondas não há sincronização)...")
+
+    for i in range(0, len(tokens), max_concurrency):
+        wave = tokens[i:i + max_concurrency]
+        barrier = threading.Barrier(len(wave))
+        with ThreadPoolExecutor(max_workers=len(wave)) as pool:
+            futures = [pool.submit(_book, tickets_url, event_id, ticket_type_id, barrier, tok, qty)
+                       for tok, qty in wave]
+            for fut in as_completed(futures):
+                results.append(fut.result())
+        print(f"  onda {i // max_concurrency + 1}: {len(wave)} reservas ({len(results)}/{len(tokens)} no total)")
+
     wall_elapsed = time.perf_counter() - wall_t0
     return results, wall_elapsed
 
@@ -176,6 +194,9 @@ def main():
                         help="multiplicador de demanda sobre o estoque total (1.2 = 20%% a mais que o total)")
     parser.add_argument("--min-qtd", type=int, default=1, help="menor quantidade por reserva (default 1)")
     parser.add_argument("--max-qtd", type=int, default=3, help="maior quantidade por reserva (default 3)")
+    parser.add_argument("--max-concorrencia", type=int, default=1000,
+                        help="máximo de reservas disparadas ao mesmo tempo numa única onda (default 1000 — "
+                             "baixe esse número se sua máquina der 'RuntimeError: can't start new thread')")
     parser.add_argument("--manter-evento", action="store_true",
                         help="não cancela o evento de teste no final (default: cancela)")
     args = parser.parse_args()
@@ -201,7 +222,7 @@ def main():
     print(f"Gerando {n_requests} tokens forjados (quantidade {args.min_qtd}-{args.max_qtd} por reserva)...")
     tokens = forge_tokens(jwt_secret, n_requests, args.min_qtd, args.max_qtd)
 
-    results, wall_elapsed = run_burst(tickets_url, event_id, ticket_type_id, tokens)
+    results, wall_elapsed = run_burst(tickets_url, event_id, ticket_type_id, tokens, args.max_concorrencia)
     report(results, wall_elapsed, total_stock)
     check_redis_leftover(redis_host, redis_port, redis_password, batch_ids)
 
