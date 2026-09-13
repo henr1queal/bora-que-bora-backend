@@ -21,14 +21,15 @@ public class ProductionConfigValidator {
 
     public ProductionConfigValidator(Environment environment,
                                       @Value("${security.cookie.secure}") boolean cookieSecure,
+                                      @Value("${security.cookie.domain}") String cookieDomain,
                                       @Value("${app.frontend-origin}") String frontendOrigin,
                                       @Value("${spring.mail.username}") String mailUsername,
                                       @Value("${spring.mail.password}") String mailPassword) {
         boolean devProfile = Arrays.asList(environment.getActiveProfiles()).contains("dev");
-        checkAndWarn(devProfile, cookieSecure, frontendOrigin, mailUsername, mailPassword);
+        checkAndWarn(devProfile, cookieSecure, cookieDomain, frontendOrigin, mailUsername, mailPassword);
     }
 
-    static void checkAndWarn(boolean devProfile, boolean cookieSecure, String frontendOrigin,
+    static void checkAndWarn(boolean devProfile, boolean cookieSecure, String cookieDomain, String frontendOrigin,
                               String mailUsername, String mailPassword) {
         if (devProfile) {
             return;
@@ -36,6 +37,13 @@ public class ProductionConfigValidator {
         if (!cookieSecure) {
             log.warn("COOKIE_SECURE=false fora do profile 'dev' — o cookie de sessão vai trafegar sem a flag "
                     + "Secure. Defina COOKIE_SECURE=true em produção (HTTPS).");
+        }
+        if (isBlank(cookieDomain) && frontendOrigin != null && !frontendOrigin.contains("localhost")) {
+            log.warn("COOKIE_DOMAIN vazio fora do profile 'dev' — se o frontend rodar num subdomínio "
+                    + "diferente do core-api (ex: seudominio.com vs api.seudominio.com), o cookie de sessão "
+                    + "fica preso ao domínio de quem o emitiu e nunca chega no servidor do frontend (Server "
+                    + "Actions do Next.js ficam sem token — sintoma: 401 só ao comprar/reservar, resto do "
+                    + "site funciona normal). Defina COOKIE_DOMAIN=\".seudominio.com\" se for esse o caso.");
         }
         if (frontendOrigin != null && frontendOrigin.contains("localhost")) {
             log.warn("FRONTEND_ORIGIN aponta para localhost fora do profile 'dev' ({}) — o CORS vai rejeitar "

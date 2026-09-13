@@ -107,6 +107,7 @@ A URL do ngrok muda a cada restart do container (plano free) — repita os passo
 | `ROOT_ADMIN_EMAIL` | core-api | (vazio) | E-mail promovido a ROOT a cada subida (moderação de eventos, banimento de conta) — a conta precisa já existir |
 | `FRONTEND_ORIGIN` | core-api, worker-bookings | `http://localhost:3000` | Origin liberado no CORS (com cookie) e destino do redirect pós-checkout |
 | `COOKIE_SECURE` | core-api | `false` | `true` em produção (HTTPS) — exigido pro cookie `Secure` |
+| `COOKIE_DOMAIN` | core-api | (vazio, cookie "host-only") | Necessário se front e core-api forem **subdomínios diferentes** (ex: `seudominio.com.br` + `api.seudominio.com.br`) — sem isso o cookie de sessão fica preso ao domínio de quem emitiu e nunca chega no servidor do frontend, o que quebra especificamente a compra/reserva (Server Actions), mesmo com o resto do site funcionando normal. Defina com o ponto na frente: `.seudominio.com.br` |
 | `BREVO_SMTP_HOST` | core-api, worker-bookings | `smtp-relay.brevo.com` | Host SMTP usado pra todo e-mail transacional (aprovação/recusa de evento, convite de equipe, confirmação de compra, estorno) |
 | `BREVO_SMTP_PORT` | core-api, worker-bookings | 587 | Porta SMTP |
 | `BREVO_SMTP_USERNAME` | core-api, worker-bookings | (vazio) | Login SMTP da conta Brevo — **sem isso, todo e-mail falha silenciosamente** (nunca derruba o fluxo de compra/estorno, só não envia) |
@@ -228,6 +229,8 @@ sudo ufw enable
    No proxy nativo, adicione um novo site (`/etc/nginx/sites-available/api.seudominio.com`, com `ln -s` pra `sites-enabled/`, no mesmo padrão dos sites que já existem nessa VPS) terminando TLS e com `proxy_pass http://127.0.0.1:8091;` (mais os headers de sempre: `Host`, `X-Real-IP`, `X-Forwarded-For`, `X-Forwarded-Proto`). Repita pro domínio do frontend, apontando pra porta dele (`127.0.0.1:3010` por padrão — ver o compose daquele repo).
 
    `COOKIE_SECURE=true` só funciona de verdade com HTTPS de verdade — sem isso, o navegador ignora o cookie de sessão.
+
+   Como esse é o layout de **dois subdomínios** (frontend na raiz, `api.` pro backend), defina também `COOKIE_DOMAIN=.seudominio.com.br` (com o ponto na frente) — sem isso o cookie de sessão fica preso ao domínio de quem o emitiu (`api.seudominio.com.br`) e nunca chega no servidor do frontend, quebrando especificamente a compra/reserva (que passa por Server Actions do Next.js), mesmo com login/navegação parecendo normais.
 6. `docker compose -f docker-compose.app.yml up -d --build` (ou `docker-compose`, com hífen, se essa VPS tiver a versão antiga — confirme com `docker compose version` / `docker-compose --version`).
 
    **Depois de QUALQUER deploy que recrie `tickets-api`, `core-api` ou `worker-bookings`** (o `up -d --build` acima já faz isso), reinicie o nginx deste stack em seguida: `docker compose -f docker-compose.app.yml restart nginx`. O `config/nginx.conf` resolve o IP de cada serviço uma vez só, na subida (pra poder reaproveitar conexão com `keepalive` em vez de abrir uma nova a cada request — ver comentário no arquivo); se o container de um deles for recriado com um IP novo e o nginx não for reiniciado, ele insiste no IP antigo e passa a devolver 502 em tudo daquele serviço.

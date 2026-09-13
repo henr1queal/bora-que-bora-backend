@@ -37,15 +37,18 @@ public class AuthController {
 
     private final AuthService authService;
     private final boolean cookieSecure;
+    private final String cookieDomain;
     private final long accessExpirationMinutes;
     private final long refreshExpirationDays;
 
     public AuthController(AuthService authService,
                            @Value("${security.cookie.secure}") boolean cookieSecure,
+                           @Value("${security.cookie.domain}") String cookieDomain,
                            @Value("${security.jwt.access-expiration-minutes}") long accessExpirationMinutes,
                            @Value("${security.jwt.refresh-expiration-days}") long refreshExpirationDays) {
         this.authService = authService;
         this.cookieSecure = cookieSecure;
+        this.cookieDomain = cookieDomain;
         this.accessExpirationMinutes = accessExpirationMinutes;
         this.refreshExpirationDays = refreshExpirationDays;
     }
@@ -111,13 +114,15 @@ public class AuthController {
     }
 
     private void addCookie(HttpServletResponse response, String name, String value, Duration maxAge) {
-        ResponseCookie cookie = ResponseCookie.from(name, value)
+        ResponseCookie.ResponseCookieBuilder builder = ResponseCookie.from(name, value)
                 .httpOnly(true)
                 .secure(cookieSecure)
                 .sameSite("Lax")
                 .path("/")
-                .maxAge(maxAge)
-                .build();
-        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+                .maxAge(maxAge);
+        if (cookieDomain != null && !cookieDomain.isBlank()) {
+            builder.domain(cookieDomain);
+        }
+        response.addHeader(HttpHeaders.SET_COOKIE, builder.build().toString());
     }
 }
