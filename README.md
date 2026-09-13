@@ -128,6 +128,7 @@ A URL do ngrok muda a cada restart do container (plano free) — repita os passo
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` | core-api, worker-bookings, postgres-shard-1 | **obrigatório** | Credenciais do Postgres — gere a senha com `openssl rand -hex 20`. Sem fallback: recusa subir sem elas |
 | `REDIS_HOST` | core-api, tickets-api | localhost | Dentro do compose: `redis` |
 | `REDIS_PASSWORD` | core-api, tickets-api, worker-bookings, redis | **obrigatório** | Senha do Redis (`requirepass`) — gere com `openssl rand -hex 20`. Sem fallback: recusa subir sem ela. Também usado pela mensageria via Redis Streams |
+| `REDIS_DATABASE` | core-api, tickets-api, worker-bookings | 0 | Índice lógico do Redis (0-15) — só mude se o Redis daquela VPS já for compartilhado com outra aplicação (evita colisão de chave). Os 3 serviços precisam usar o **mesmo** valor entre si |
 | `REDIS_LETTUCE_POOL_ENABLED` | tickets-api | `false` | Pool de conexão real do Lettuce em vez de 1 conexão compartilhada — desligado por padrão (validado sob carga sem isso), ligar só se um teste de carga (`scripts/load-test/`) mostrar necessidade real |
 | `REDIS_LETTUCE_POOL_MAX_ACTIVE` | tickets-api | 200 | Conexões simultâneas no pool, se `REDIS_LETTUCE_POOL_ENABLED=true` |
 
