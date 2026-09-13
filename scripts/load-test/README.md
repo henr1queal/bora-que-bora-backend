@@ -1,0 +1,101 @@
+# Teste de carga — simulação de "drop" de alta demanda
+
+Ferramenta pra responder uma pergunta concreta: **"se 10 mil pessoas tentarem comprar ingresso no
+mesmo segundo, o que acontece?"** — sem esperar isso acontecer de verdade com clientes reais.
+
+## O que ela faz
+
+1. Cria, via API real, um evento de teste (sempre `DRAFT`, nunca fica público) com N lotes
+   sequenciais — exatamente como um evento de verdade com "lote 1", "lote 2" etc.
+2. Gera milhares de compradores **distintos e válidos** sem precisar cadastrar ninguém de verdade
+   (ver "Por que tokens forjados?" abaixo).
+3. Dispara todas as reservas **no mesmo instante** (usa um `Barrier` — todo mundo só sai da
+   largada depois que a última thread estiver pronta) contra `POST /tickets/booking`.
+4. Mostra: quantas reservas foram confirmadas, quantas falharam (e por quê), latência
+   (p50/p95/p99/máxima) por tipo de resposta, e confere no Redis se sobrou estoque não vendido.
+5. Cancela o evento de teste no final (a menos que você passe `--manter-evento`).
+
+## Como rodar (na VPS, depois de subir a stack)
+
+```bash
+pip install -r requirements.txt   # ou: pip install --user -r requirements.txt
+
+export CORE_API_URL=http://localhost:8081      # ajuste pro endereço real
+export TICKETS_API_URL=http://localhost:8080   # ajuste pro endereço real
+export JWT_SECRET='<o mesmo valor de JWT_SECRET do seu .env>'
+export REDIS_HOST=localhost                     # IP da VPS de banco, se for arquitetura de 2 VPS
+export REDIS_PASSWORD='<o mesmo valor de REDIS_PASSWORD do seu .env>'
+
+python3 run_load_test.py --lotes 5 --qtd-por-lote 2000 --demanda 1.2
+```
+
+**Rode isso só quando NÃO houver cliente real comprando ao vivo.** É o teste certo pra fazer
+logo depois do deploy, antes de anunciar a venda de um evento de verdade — não durante.
+
+### Parâmetros
+
+| Flag | Default | O que ajusta |
+|---|---|---|
+| `--lotes` | 5 | quantos lotes sequenciais o evento de teste tem |
+| `--qtd-por-lote` | 2000 | estoque de cada lote |
+| `--demanda` | 1.2 | multiplicador sobre o estoque total (1.2 = 20% mais gente que ingresso — cenário realista de evento concorrido) |
+| `--min-qtd` / `--max-qtd` | 1 / 3 | quantidade de ingressos por reserva (varia por pessoa, como na vida real) |
+| `--manter-evento` | (desligado) | não cancela o evento de teste no final, pra você inspecionar |
+
+Pra simular o "evento de 10 mil vagas" que você mencionou: `--lotes 5 --qtd-por-lote 2000` (5×2000=10000) com `--demanda 1.3` ou mais, se quiser simular bastante gente disputando.
+
+### Por que tokens forjados, e não 10 mil cadastros de verdade?
+
+O `tickets-api` não tem banco de dados (é só Redis, de propósito, pra ser rápido) — ele confia
+cegamente na assinatura do token JWT (o mesmo segredo `JWT_SECRET` do `core-api`) e nunca checa
+se aquele usuário existe de verdade. Isso é uma característica da arquitetura, não uma falha de
+segurança do teste: qualquer token assinado com o segredo certo é válido pra ele. Usamos isso a
+nosso favor — geramos milhares de tokens válidos instantaneamente, sem precisar rodar bcrypt
+(propositalmente lento) milhares de vezes. É a forma **realista** de simular volume, já que na
+hora do drop de verdade seus compradores já estão logados e só clicando "comprar", não
+cadastrando conta.
+
+## Como interpretar o resultado
+
+- **200**: reserva confirmada.
+- **409**: perdeu a corrida — o lote que essa pessoa tentou já tinha acabado no exato momento.
+- **404**: chegou depois que **todos** os lotes já tinham esgotado (nem lote pra tentar existe mais).
+- Se `200 + 409 + 404` bater com o total de tentativas e nenhum "erro de conexão/5xx" aparecer,
+  o sistema aguentou a rajada sem cair — só resta olhar a latência (quanto tempo cada um esperou).
+- No fim, o script mostra o estoque restante de cada lote direto do Redis. `None` significa "lote
+  esgotado e já retirado" OU "lote nunca chegou a ativar" (só ativa quando o anterior esgota) —
+  não é erro, é o estado normal depois que a demanda passa por um lote.
+
+## Sobre a thread pool do `tickets-api` (e o que NÃO fazer)
+
+Durante os testes locais, tentamos aumentar `server.tomcat.threads.max` (o número de requisições
+que o `tickets-api` processa ao mesmo tempo) de 200 (padrão do Spring) pra 800, esperando mais
+capacidade. **Piorou** — menos reservas confirmadas, latência maior. A explicação mais provável:
+o cliente Redis (Lettuce) usa, por padrão, **uma única conexão compartilhada** com o Redis pra
+tudo, não importa quantas threads a aplicação tenha. Pense numa via única de pedágio: colocar
+mais carros (threads) tentando passar não faz a via ficar mais larga — só faz mais carro
+esperando na mesma fila, e com mais gente empurrando ao mesmo tempo, a fila fica mais confusa e
+mais lenta, não mais rápida.
+
+Adicionamos a dependência `commons-pool2` ao projeto e as propriedades de pool do Lettuce em
+`tickets-api/application.properties` — **desligadas por padrão** (`REDIS_LETTUCE_POOL_ENABLED=false`),
+exatamente pra não mudar o comportamento hoje validado. Isso te dá a opção de testar, na VPS
+real, ligando o pool (mais "vias de pedágio" de verdade, não só mais carros) via variável de
+ambiente, sem precisar de código novo:
+
+```bash
+export REDIS_LETTUCE_POOL_ENABLED=true
+export REDIS_LETTUCE_POOL_MAX_ACTIVE=200   # ajuste conforme o teste
+```
+
+**Procedimento recomendado, nessa ordem, sempre comparando com este mesmo script:**
+1. Rode o teste de carga com a configuração padrão (sem mexer em nada) — anote os números.
+2. Só se os números não forem suficientes pro tamanho de evento que você espera, ligue o pool
+   (`REDIS_LETTUCE_POOL_ENABLED=true`) e rode de novo — compare.
+3. Só depois disso, se ainda precisar de mais, considere aumentar `TOMCAT_MAX_THREADS` — mas
+   sempre depois do pool estar dimensionado, nunca sozinho (foi exatamente essa combinação errada
+   que piorou o resultado no teste local).
+
+Os números certos (quantas threads, quantas conexões) dependem do tamanho real da VPS (CPU,
+memória) — não existe um valor universal, por isso a recomendação é sempre testar com este
+script na própria VPS antes de confiar em qualquer número.

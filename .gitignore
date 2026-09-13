@@ -9,3 +9,6 @@
 .idea/dataSources.local.xml
 .idea/sqlDataSources.xml
 .idea/dbnavigator.xml
+
+__pycache__/
+*.pyc

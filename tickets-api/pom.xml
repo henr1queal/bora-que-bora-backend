@@ -35,6 +35,14 @@
 			<artifactId>spring-boot-starter-data-redis</artifactId>
 		</dependency>
 		<dependency>
+			<!-- habilita pool de conexão real do Lettuce (spring.data.redis.lettuce.pool.*) — sem isso,
+			     Spring usa 1 única conexão compartilhada pra tudo, não importa quantas threads a
+			     aplicação tenha. Desligado por padrão (ver application.properties); é uma opção pra
+			     testar na VPS real sob carga, não uma mudança de comportamento automática. -->
+			<groupId>org.apache.commons</groupId>
+			<artifactId>commons-pool2</artifactId>
+		</dependency>
+		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>

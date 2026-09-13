@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""
+Teste de carga/estresse do fluxo de reserva (POST /tickets/booking) — simula um "drop" de alta
+demanda: N compradores distintos, todos batendo no mesmo instante, contra um evento com vários
+lotes (a virada de lote acontece de verdade, sob carga real).
+
+Cria um evento de teste de verdade (DRAFT, nunca fica público) via as APIs reais do core-api,
+gera tokens JWT válidos SEM passar por /auth/register (assinados com o mesmo JWT_SECRET da
+aplicação) — é a única forma prática de simular milhares de compradores distintos sem esperar
+milhares de cadastros reais (bcrypt é propositalmente lento).
+
+USO (rodar de dentro da própria VPS, ou de uma máquina com acesso direto às portas):
+
+    pip install -r requirements.txt
+    export CORE_API_URL=http://localhost:8081       # ajuste pro real
+    export TICKETS_API_URL=http://localhost:8080     # ajuste pro real
+    export JWT_SECRET='<mesmo valor do .env da aplicação>'
+    export REDIS_HOST=localhost                       # IP da VPS de banco, se for o caso
+    export REDIS_PASSWORD='<mesmo valor do .env>'
+    python3 run_load_test.py --lotes 5 --qtd-por-lote 2000 --demanda 1.2
+
+IMPORTANTE: roda contra o ambiente que você apontar. Rode isso ANTES de anunciar vendas de
+verdade pro público — não durante um evento real com clientes de verdade comprando.
+"""
+import argparse
+import json
+import os
+import random
+import string
+import sys
+import threading
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+import jwt as pyjwt
+import requests
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from redis_mini_client import MiniRedis
+
+
+def env_or_fail(name):
+    value = os.environ.get(name)
+    if not value:
+        print(f"ERRO: defina a variável de ambiente {name} antes de rodar.", file=sys.stderr)
+        sys.exit(1)
+    return value
+
+
+def rand_str(n=8):
+    return "".join(random.choices(string.ascii_lowercase + string.digits, k=n))
+
+
+def register(core_url, email, name):
+    r = requests.post(f"{core_url}/auth/register",
+                       json={"name": name, "email": email, "password": "Senha123!forte"})
+    if r.status_code >= 300:
+        print(f"Falha ao registrar {email}: {r.status_code} {r.text}", file=sys.stderr)
+        sys.exit(1)
+    return r.json(), r.cookies.get("accessToken")
+
+
+def setup_event(core_url, n_lotes, qty_per_lote):
+    """Cria produtor + empresa + evento + tipo de ingresso + N lotes sequenciais (só o 1º ativa)."""
+    _, producer_token = register(core_url, f"loadtest-produtor-{rand_str()}@example.invalid",
+                                  "Produtor Teste de Carga")
+    h = {"Authorization": f"Bearer {producer_token}"}
+
+    requests.post(f"{core_url}/companies", json={
+        "name": "Produtora Teste de Carga", "document": "", "contactEmail": "loadtest@example.invalid",
+        "contactPhone": "82999990000", "about": "",
+    }, headers=h)
+
+    event = requests.post(f"{core_url}/events", json={
+        "name": f"[TESTE DE CARGA] {rand_str(6)}",
+        "description": "<p>Evento gerado por run_load_test.py — pode ser cancelado/ignorado.</p>",
+        "state": "AL", "city": "Maceió", "street": "Rua de Teste",
+        "startsAt": "2030-01-01T22:00:00Z",
+    }, headers=h).json()
+
+    ticket_type = requests.post(f"{core_url}/events/{event['id']}/ticket-types", json={
+        "name": "Ingresso", "displayOrder": 0,
+    }, headers=h).json()
+
+    batch_ids = []
+    for seq in range(1, n_lotes + 1):
+        b = requests.post(f"{core_url}/ticket-types/{ticket_type['id']}/batches", json={
+            "name": f"Lote {seq}", "price": f"{50 + seq * 10}.00",
+            "quantityTotal": qty_per_lote, "sequence": seq,
+        }, headers=h).json()
+        batch_ids.append(b["id"])
+
+    return event["id"], ticket_type["id"], batch_ids, producer_token
+
+
+def forge_tokens(jwt_secret, n, min_qty, max_qty):
+    now = int(time.time())
+    tokens = []
+    for _ in range(n):
+        payload = {"sub": str(uuid.uuid4()), "email": f"{rand_str()}@example.invalid",
+                   "role": "USER", "iat": now, "exp": now + 900}
+        qty = random.choices(range(min_qty, max_qty + 1),
+                              weights=[3, 2, 1, 1][:max_qty - min_qty + 1] or [1])[0]
+        tokens.append((pyjwt.encode(payload, jwt_secret, algorithm="HS256"), qty))
+    return tokens
+
+
+def run_burst(tickets_url, event_id, ticket_type_id, tokens):
+    barrier = threading.Barrier(len(tokens))
+    threading.stack_size(512 * 1024)
+
+    def book(token, qty):
+        barrier.wait()
+        t0 = time.perf_counter()
+        try:
+            r = requests.post(f"{tickets_url}/tickets/booking",
+                               json={"eventId": event_id, "ticketTypeId": ticket_type_id, "quantity": qty},
+                               headers={"Authorization": f"Bearer {token}"}, timeout=30)
+            return (r.status_code, r.text[:150], (time.perf_counter() - t0) * 1000)
+        except Exception as e:
+            return (-1, str(e), (time.perf_counter() - t0) * 1000)
+
+    print(f"\nDisparando {len(tokens)} reservas concorrentes (mesmo instante, via barrier)...")
+    wall_t0 = time.perf_counter()
+    results = []
+    with ThreadPoolExecutor(max_workers=len(tokens)) as pool:
+        futures = [pool.submit(book, tok, qty) for tok, qty in tokens]
+        for fut in as_completed(futures):
+            results.append(fut.result())
+    wall_elapsed = time.perf_counter() - wall_t0
+    return results, wall_elapsed
+
+
+def report(results, wall_elapsed, total_stock):
+    by_status = {}
+    for status, body, elapsed in results:
+        by_status.setdefault(status, []).append((body, elapsed))
+
+    print(f"\nTempo total de parede: {wall_elapsed:.1f}s")
+    print(f"Total de tentativas: {len(results)}")
+    for status, items in sorted(by_status.items(), key=lambda kv: str(kv[0])):
+        lats = sorted(e for _, e in items)
+        p50, p95, p99 = lats[len(lats)//2], lats[int(len(lats)*0.95)], lats[int(len(lats)*0.99)]
+        print(f"\n--- status {status} ({len(items)}x) — latência p50/p95/p99/max: "
+              f"{p50:.0f}ms / {p95:.0f}ms / {p99:.0f}ms / {max(lats):.0f}ms ---")
+        print("  exemplo:", items[0][0])
+
+    successes = len(by_status.get(200, []))
+    print(f"\n=== {successes} reservas confirmadas (estoque total ofertado: {total_stock}) ===")
+    errors = [s for s in by_status if isinstance(s, int) and (s == -1 or s >= 500)]
+    if errors:
+        print(f"\n*** ATENÇÃO: {sum(len(by_status[s]) for s in errors)} erros de conexão/servidor "
+              f"(status {errors}) — investigar antes de considerar o teste limpo. ***")
+    else:
+        print("\nNenhum erro de conexão/timeout/5xx — o sistema respondeu a todas as tentativas.")
+
+
+def check_redis_leftover(redis_host, redis_port, redis_password, batch_ids):
+    try:
+        r = MiniRedis(redis_host, redis_port, redis_password)
+        print("\nEstoque restante no Redis por lote (0/None = esgotado ou já retirado):")
+        for bid in batch_ids:
+            val = r.get(f"batch:{bid}:available")
+            print(f"  {bid}: {val}")
+        r.close()
+    except Exception as e:
+        print(f"\n(não foi possível checar o Redis diretamente: {e})")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--lotes", type=int, default=5, help="quantidade de lotes sequenciais (default 5)")
+    parser.add_argument("--qtd-por-lote", type=int, default=2000, help="estoque de cada lote (default 2000)")
+    parser.add_argument("--demanda", type=float, default=1.2,
+                        help="multiplicador de demanda sobre o estoque total (1.2 = 20%% a mais que o total)")
+    parser.add_argument("--min-qtd", type=int, default=1, help="menor quantidade por reserva (default 1)")
+    parser.add_argument("--max-qtd", type=int, default=3, help="maior quantidade por reserva (default 3)")
+    parser.add_argument("--manter-evento", action="store_true",
+                        help="não cancela o evento de teste no final (default: cancela)")
+    args = parser.parse_args()
+
+    core_url = env_or_fail("CORE_API_URL").rstrip("/")
+    tickets_url = env_or_fail("TICKETS_API_URL").rstrip("/")
+    jwt_secret = env_or_fail("JWT_SECRET")
+    redis_host = os.environ.get("REDIS_HOST", "localhost")
+    redis_port = int(os.environ.get("REDIS_PORT", "6379"))
+    redis_password = os.environ.get("REDIS_PASSWORD")
+
+    print(f"Alvo: core_api={core_url} tickets_api={tickets_url}")
+    print("Isso cria um evento de teste real (DRAFT) e reservas de verdade contra esse alvo.")
+    print("Prossiga só se este NÃO for um ambiente com clientes reais comprando agora.\n")
+
+    total_stock = args.lotes * args.qtd_por_lote
+    n_requests = int(total_stock * args.demanda)
+
+    print(f"Criando evento com {args.lotes} lote(s) de {args.qtd_por_lote} (estoque total {total_stock})...")
+    event_id, ticket_type_id, batch_ids, producer_token = setup_event(core_url, args.lotes, args.qtd_por_lote)
+    print(f"  eventId={event_id}")
+
+    print(f"Gerando {n_requests} tokens forjados (quantidade {args.min_qtd}-{args.max_qtd} por reserva)...")
+    tokens = forge_tokens(jwt_secret, n_requests, args.min_qtd, args.max_qtd)
+
+    results, wall_elapsed = run_burst(tickets_url, event_id, ticket_type_id, tokens)
+    report(results, wall_elapsed, total_stock)
+    check_redis_leftover(redis_host, redis_port, redis_password, batch_ids)
+
+    if not args.manter_evento:
+        requests.post(f"{core_url}/events/{event_id}/cancel",
+                      headers={"Authorization": f"Bearer {producer_token}"})
+        print(f"\nEvento de teste {event_id} cancelado.")
+    else:
+        print(f"\nEvento de teste {event_id} mantido (--manter-evento) — cancele manualmente quando terminar.")
+
+
+if __name__ == "__main__":
+    main()
