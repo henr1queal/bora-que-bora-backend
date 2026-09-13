@@ -53,6 +53,11 @@ services:
       - REDIS_LETTUCE_POOL_MAX_IDLE=${REDIS_LETTUCE_POOL_MAX_IDLE:-50}
       - REDIS_LETTUCE_POOL_MIN_IDLE=${REDIS_LETTUCE_POOL_MIN_IDLE:-10}
       - REDIS_LETTUCE_POOL_MAX_WAIT_MS=${REDIS_LETTUCE_POOL_MAX_WAIT_MS:-2000}
+      # idem — mesmos defaults do Tomcat embutido, só configurável via .env pra testar sob carga.
+      # Só mexer aqui DEPOIS do pool acima estar ligado e testado (ver README).
+      - TOMCAT_MAX_THREADS=${TOMCAT_MAX_THREADS:-200}
+      - TOMCAT_MIN_SPARE_THREADS=${TOMCAT_MIN_SPARE_THREADS:-10}
+      - TOMCAT_ACCEPT_COUNT=${TOMCAT_ACCEPT_COUNT:-100}
     depends_on:
       - redis
     # sem "ports:" de propósito — só o nginx precisa alcançar este serviço, pela rede interna do

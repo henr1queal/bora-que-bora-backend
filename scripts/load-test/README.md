@@ -132,6 +132,18 @@ export REDIS_LETTUCE_POOL_MAX_ACTIVE=200   # ajuste conforme o teste
    sempre depois do pool estar dimensionado, nunca sozinho (foi exatamente essa combinação errada
    que piorou o resultado no teste local).
 
+Em teste real na VPS (60 mil vagas, ~1800 reservas simultâneas somando 2 máquinas), foi
+exatamente essa sequência que apareceu: ligar o pool derrubou drasticamente os erros de um lado,
+mas sobrou volume de erro `502`/conexão fechada do outro — sinal de que o próximo teto é mesmo o
+`TOMCAT_MAX_THREADS` padrão (200), agora que o Redis não é mais o gargalo.
+
+**Antes de subir `TOMCAT_MAX_THREADS` às cegas**, rode `nproc` e `free -h` na VPS pra saber quantos
+núcleos/RAM tem de verdade (mais thread do que núcleo só troca contexto sem ganhar nada), e deixe
+`docker stats` aberto em outra aba durante o próximo teste — se a CPU do `tickets-api` já estiver
+em ~100% quando o erro aparece, o teto é a própria VPS (não adianta subir thread, precisa de mais
+CPU); se sobrar CPU e o erro mesmo assim aparecer, aí sim é fila de thread do Tomcat, e subir
+`TOMCAT_MAX_THREADS` deve ajudar de verdade.
+
 Os números certos (quantas threads, quantas conexões) dependem do tamanho real da VPS (CPU,
 memória) — não existe um valor universal, por isso a recomendação é sempre testar com este
 script na própria VPS antes de confiar em qualquer número.
