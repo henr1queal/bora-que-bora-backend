@@ -359,6 +359,22 @@ class EventServiceTest {
                 .isInstanceOf(AccessDeniedException.class);
     }
 
+    /**
+     * Regressão: GET /events/{id} é permitAll — visitante anônimo (sem SecurityContext, exatamente
+     * como o AnonymousAuthenticationFilter do Spring Security deixa em produção) tentando ver um
+     * evento não publicado tinha que cair em "não é dono" (403), mas CurrentUser.isRoot() fazia um
+     * cast direto pro principal autenticado e virava ClassCastException/NPE não tratada (500) — foi
+     * exatamente o "erro ao ver o evento" relatado em produção.
+     */
+    @Test
+    void getById_eventoNaoPublicadoVisitanteAnonimo_negaAcessoSemQuebrar() {
+        Event event = eventOf(UUID.randomUUID(), Instant.now().plus(30, ChronoUnit.DAYS));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        assertThatThrownBy(() -> eventService.getById(event.getId(), null))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
     @Test
     void publish_comoRootSemSerDono_tambemFunciona() {
         loginAs(UserRole.ROOT);

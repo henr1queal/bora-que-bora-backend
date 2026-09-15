@@ -28,9 +28,18 @@ public final class CurrentUser {
         }
     }
 
-    /** Não lança — útil quando ROOT é só *um* dos caminhos válidos (ex: dono OU ROOT). */
+    /**
+     * Não lança — útil quando ROOT é só *um* dos caminhos válidos (ex: dono OU ROOT). Precisa ser
+     * null-safe porque é chamado a partir de endpoints públicos (ex: GET /events/{id} pra evento
+     * não publicado): visitante anônimo (ou sessão com access token expirado, que o filtro JWT vê
+     * como anônimo) tem principal "anonymousUser" (String), não AuthenticatedPrincipal — um cast
+     * direto aqui virava ClassCastException não tratada (500) em vez de simplesmente "não é root".
+     */
     public static boolean isRoot() {
-        return principal().role() == UserRole.ROOT;
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth instanceof org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+                && auth.getPrincipal() instanceof AuthenticatedPrincipal principal
+                && principal.role() == UserRole.ROOT;
     }
 
     /** Para endpoints públicos que também aceitam chamador autenticado (ex: GET /events/{id}). Nunca lança. */
