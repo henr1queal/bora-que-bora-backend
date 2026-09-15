@@ -270,6 +270,126 @@ class EventServiceTest {
     }
 
     @Test
+    void update_comoRootSemSerDono_tambemFunciona() {
+        loginAs(UserRole.ROOT);
+        Instant startsAt = Instant.now().plus(30, ChronoUnit.DAYS);
+        Event event = eventOf(UUID.randomUUID(), startsAt);
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        eventService.update(event.getId(), UUID.randomUUID(), inputWithStartsAt(startsAt));
+
+        assertThat(event.getName()).isEqualTo("Show Teste");
+    }
+
+    @Test
+    void update_terceiroSemSerDonoNemRoot_negaAcesso() {
+        loginAs(UserRole.USER);
+        Instant startsAt = Instant.now().plus(30, ChronoUnit.DAYS);
+        Event event = eventOf(UUID.randomUUID(), startsAt);
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        assertThatThrownBy(() -> eventService.update(event.getId(), UUID.randomUUID(), inputWithStartsAt(startsAt)))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void cancel_comoRootSemSerDono_tambemFunciona() {
+        loginAs(UserRole.ROOT);
+        Event event = eventOf(UUID.randomUUID(), Instant.now().plus(30, ChronoUnit.DAYS));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        eventService.cancel(event.getId(), UUID.randomUUID());
+
+        assertThat(event.getStatus()).isEqualTo(EventStatus.CANCELLED);
+    }
+
+    @Test
+    void cancel_terceiroSemSerDonoNemRoot_negaAcesso() {
+        loginAs(UserRole.USER);
+        Event event = eventOf(UUID.randomUUID(), Instant.now().plus(30, ChronoUnit.DAYS));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        assertThatThrownBy(() -> eventService.cancel(event.getId(), UUID.randomUUID()))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void uploadImage_comoRootSemSerDono_tambemFunciona() throws Exception {
+        loginAs(UserRole.ROOT);
+        Event event = eventOf(UUID.randomUUID(), Instant.now().plus(30, ChronoUnit.DAYS));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        org.springframework.web.multipart.MultipartFile file = org.mockito.Mockito.mock(org.springframework.web.multipart.MultipartFile.class);
+        when(file.getBytes()).thenReturn(new byte[]{1, 2, 3});
+        when(imageProcessingService.process(any()))
+                .thenReturn(new com.silva.henrique.core_api.image.ImageProcessingService.ProcessedImage(new byte[]{1}, new byte[]{2}));
+        when(objectStorageClient.uploadPublic(any(), any(), any())).thenReturn("https://cdn/x.webp");
+
+        eventService.uploadImage(event.getId(), UUID.randomUUID(), file);
+
+        assertThat(event.getImageUrl()).isEqualTo("https://cdn/x.webp");
+    }
+
+    @Test
+    void uploadImage_terceiroSemSerDonoNemRoot_negaAcesso() {
+        loginAs(UserRole.USER);
+        Event event = eventOf(UUID.randomUUID(), Instant.now().plus(30, ChronoUnit.DAYS));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        org.springframework.web.multipart.MultipartFile file = org.mockito.Mockito.mock(org.springframework.web.multipart.MultipartFile.class);
+
+        assertThatThrownBy(() -> eventService.uploadImage(event.getId(), UUID.randomUUID(), file))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void getById_eventoNaoPublicadoComoRootSemSerDono_tambemFunciona() {
+        loginAs(UserRole.ROOT);
+        Event event = eventOf(UUID.randomUUID(), Instant.now().plus(30, ChronoUnit.DAYS));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        assertThat(eventService.getById(event.getId(), UUID.randomUUID())).isNotNull();
+    }
+
+    @Test
+    void getById_eventoNaoPublicadoTerceiroSemSerDonoNemRoot_negaAcesso() {
+        loginAs(UserRole.USER);
+        Event event = eventOf(UUID.randomUUID(), Instant.now().plus(30, ChronoUnit.DAYS));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        assertThatThrownBy(() -> eventService.getById(event.getId(), UUID.randomUUID()))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void publish_comoRootSemSerDono_tambemFunciona() {
+        loginAs(UserRole.ROOT);
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId, Instant.now().plus(30, ChronoUnit.DAYS));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        var company = new com.silva.henrique.core_api.domain.company.Company(
+                UUID.randomUUID(), "Produtora", null, "a@a.com", "1");
+        company.linkAsaasWallet("wallet-123");
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(company));
+        var ticketType = new com.silva.henrique.core_api.domain.tickettype.TicketType(event.getId(), "Pista", 0);
+        ReflectionTestUtils.setField(ticketType, "id", UUID.randomUUID());
+        when(ticketTypeRepository.findByEventIdOrderByDisplayOrderAsc(event.getId())).thenReturn(List.of(ticketType));
+        when(batchRepository.existsByTicketTypeId(ticketType.getId())).thenReturn(true);
+
+        eventService.publish(event.getId(), UUID.randomUUID());
+
+        assertThat(event.getStatus()).isEqualTo(EventStatus.PENDING_REVIEW);
+    }
+
+    @Test
+    void publish_terceiroSemSerDonoNemRoot_negaAcesso() {
+        loginAs(UserRole.USER);
+        Event event = eventOf(UUID.randomUUID(), Instant.now().plus(30, ChronoUnit.DAYS));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        assertThatThrownBy(() -> eventService.publish(event.getId(), UUID.randomUUID()))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
     void listPendingReview_comoRoot_filtraPorPendingReview() {
         loginAs(UserRole.ROOT);
         Pageable pageable = Pageable.ofSize(20);

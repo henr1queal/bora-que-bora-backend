@@ -110,7 +110,7 @@ public class EventService {
     public EventOutput getById(UUID id, UUID currentUserCompanyId) {
         Event event = findOrThrow(id);
         if (event.getStatus() != EventStatus.PUBLISHED) {
-            requireOwner(event, currentUserCompanyId);
+            requireOwnerOrRoot(event, currentUserCompanyId);
         }
         return toOutput(event);
     }
@@ -118,7 +118,7 @@ public class EventService {
     @Transactional
     public EventOutput update(UUID id, UUID currentUserCompanyId, EventInput input) {
         Event event = findOrThrow(id);
-        requireOwner(event, currentUserCompanyId);
+        requireOwnerOrRoot(event, currentUserCompanyId);
 
         if (event.getStatus() != EventStatus.DRAFT && !event.getStartsAt().equals(input.startsAt())) {
             throw new ResponseStatusException(CONFLICT, "Não é possível alterar a data/hora de um evento já publicado.");
@@ -140,8 +140,8 @@ public class EventService {
     @Transactional
     public EventOutput publish(UUID id, UUID currentUserCompanyId) {
         Event event = findOrThrow(id);
-        requireOwner(event, currentUserCompanyId);
-        requirePaymentAccount(currentUserCompanyId);
+        requireOwnerOrRoot(event, currentUserCompanyId);
+        requirePaymentAccount(event.getCompanyId());
         requireSellableTicketType(id);
         event.submitForReview();
         return toOutput(event);
@@ -211,7 +211,7 @@ public class EventService {
     @Transactional
     public EventOutput cancel(UUID id, UUID currentUserCompanyId) {
         Event event = findOrThrow(id);
-        requireOwner(event, currentUserCompanyId);
+        requireOwnerOrRoot(event, currentUserCompanyId);
         event.cancel();
         ticketService.cancelForEvent(event.getId());
         eventCancellationProducer.publish(event.getId());
@@ -222,7 +222,7 @@ public class EventService {
     @Transactional
     public EventOutput uploadImage(UUID id, UUID currentUserCompanyId, MultipartFile file) {
         Event event = findOrThrow(id);
-        requireOwner(event, currentUserCompanyId);
+        requireOwnerOrRoot(event, currentUserCompanyId);
 
         byte[] bytes;
         try {
@@ -244,13 +244,7 @@ public class EventService {
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Evento não encontrado."));
     }
 
-    public void requireOwner(Event event, UUID currentUserCompanyId) {
-        if (currentUserCompanyId == null || !event.getCompanyId().equals(currentUserCompanyId)) {
-            throw new AccessDeniedException("Você não é o dono deste evento.");
-        }
-    }
-
-    /** Portão/vendas: dono do evento OU ROOT (intervenção de emergência) — nunca terceiro qualquer. */
+    /** Dono do evento OU ROOT (gestão administrativa/emergência) — nunca terceiro qualquer. */
     public void requireOwnerOrRoot(Event event, UUID currentUserCompanyId) {
         boolean isOwner = currentUserCompanyId != null && event.getCompanyId().equals(currentUserCompanyId);
         if (!isOwner && !CurrentUser.isRoot()) {

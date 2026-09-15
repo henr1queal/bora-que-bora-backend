@@ -15,8 +15,11 @@ import com.silva.henrique.core_api.domain.ticket.TicketStatus;
 import com.silva.henrique.core_api.domain.tickettype.TicketTypeRepository;
 import com.silva.henrique.core_api.domain.user.User;
 import com.silva.henrique.core_api.domain.user.UserRepository;
+import com.silva.henrique.core_api.domain.user.UserRole;
+import com.silva.henrique.core_api.security.AuthenticatedPrincipal;
 import com.silva.henrique.core_api.ticket.TicketPdfService;
 import com.silva.henrique.core_api.web.dto.TicketOutput;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -24,6 +27,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -67,6 +72,17 @@ class TicketServiceTest {
         ticketService = new TicketService(ticketRepository, eventRepository, ticketTypeRepository, userRepository,
                 companyRepository, companyMemberRepository, eventStaffRepository, ticketPdfService,
                 "http://localhost:3000");
+    }
+
+    private void loginAs(UserRole role) {
+        var principal = new AuthenticatedPrincipal(UUID.randomUUID(), null, role);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null, java.util.List.of()));
+    }
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
     }
 
     /** Portão aberto por padrão — os testes de checkin aqui são sobre outra coisa, não sobre o portão em si. */
@@ -212,6 +228,7 @@ class TicketServiceTest {
     @Test
     void checkin_staffAtivoDaEmpresaMasNaoAtribuidoAEsteEvento_negaAcesso() {
         // prova a correção da vulnerabilidade: staff ACTIVE da empresa, mas sem EventStaff pra ESTE evento
+        loginAs(UserRole.USER);
         UUID staffUserId = UUID.randomUUID();
         UUID companyId = UUID.randomUUID();
         Event event = eventOf(companyId);
@@ -235,6 +252,7 @@ class TicketServiceTest {
 
     @Test
     void checkin_usuarioNaoAutorizado_negaAcessoSemMarcarUsado() {
+        loginAs(UserRole.USER);
         UUID intrusoId = UUID.randomUUID();
         UUID companyId = UUID.randomUUID();
         Event event = eventOf(companyId);

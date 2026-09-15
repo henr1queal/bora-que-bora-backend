@@ -8,15 +8,20 @@ import com.silva.henrique.core_api.domain.event.Event;
 import com.silva.henrique.core_api.domain.event.EventRepository;
 import com.silva.henrique.core_api.domain.eventstaff.EventStaff;
 import com.silva.henrique.core_api.domain.eventstaff.EventStaffRepository;
+import com.silva.henrique.core_api.domain.user.UserRole;
 import com.silva.henrique.core_api.email.EmailService;
+import com.silva.henrique.core_api.security.AuthenticatedPrincipal;
 import com.silva.henrique.core_api.web.dto.EventStaffInput;
 import com.silva.henrique.core_api.web.dto.EventStaffOutput;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -46,6 +51,17 @@ class EventStaffServiceTest {
 
     @InjectMocks
     private EventStaffService eventStaffService;
+
+    private void loginAs(UserRole role) {
+        var principal = new AuthenticatedPrincipal(UUID.randomUUID(), null, role);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null, java.util.List.of()));
+    }
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
 
     private Event eventOf(UUID companyId) {
         Event event = new Event(companyId, "Show Teste", "<p>x</p>", BrazilianState.AL, "Maceió", "Rua X",
@@ -114,6 +130,7 @@ class EventStaffServiceTest {
 
     @Test
     void assign_naoDono_negaAcesso() {
+        loginAs(UserRole.USER);
         UUID ownerId = UUID.randomUUID();
         UUID intrusoId = UUID.randomUUID();
         UUID companyId = UUID.randomUUID();

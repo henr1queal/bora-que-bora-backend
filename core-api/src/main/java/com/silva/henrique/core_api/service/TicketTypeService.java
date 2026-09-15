@@ -4,6 +4,7 @@ import com.silva.henrique.core_api.domain.event.Event;
 import com.silva.henrique.core_api.domain.event.EventStatus;
 import com.silva.henrique.core_api.domain.tickettype.TicketType;
 import com.silva.henrique.core_api.domain.tickettype.TicketTypeRepository;
+import com.silva.henrique.core_api.security.CurrentUser;
 import com.silva.henrique.core_api.web.dto.TicketTypeInput;
 import com.silva.henrique.core_api.web.dto.TicketTypeOutput;
 import org.springframework.stereotype.Service;
@@ -29,7 +30,7 @@ public class TicketTypeService {
     @Transactional
     public TicketTypeOutput create(UUID eventId, UUID currentUserCompanyId, TicketTypeInput input) {
         Event event = eventService.findOrThrow(eventId);
-        eventService.requireOwner(event, currentUserCompanyId);
+        eventService.requireOwnerOrRoot(event, currentUserCompanyId);
         eventService.requireDraft(event);
 
         TicketType ticketType = new TicketType(eventId, input.name(), input.displayOrder());
@@ -40,9 +41,10 @@ public class TicketTypeService {
     public List<TicketTypeOutput> listByEvent(UUID eventId, UUID currentUserCompanyId) {
         Event event = eventService.findOrThrow(eventId);
         boolean isOwner = currentUserCompanyId != null && event.getCompanyId().equals(currentUserCompanyId);
+        boolean canSeeUnpublished = isOwner || CurrentUser.isRoot();
 
         return ticketTypeRepository.findByEventIdOrderByDisplayOrderAsc(eventId).stream()
-                .filter(tt -> isOwner || event.getStatus() == EventStatus.PUBLISHED)
+                .filter(tt -> canSeeUnpublished || event.getStatus() == EventStatus.PUBLISHED)
                 .map(this::toOutput)
                 .toList();
     }
@@ -66,7 +68,7 @@ public class TicketTypeService {
     /** Retorna o evento dono pra quem precisar checar mais alguma coisa nele (ex.: status de rascunho). */
     public Event requireOwner(TicketType ticketType, UUID currentUserCompanyId) {
         Event event = eventService.findOrThrow(ticketType.getEventId());
-        eventService.requireOwner(event, currentUserCompanyId);
+        eventService.requireOwnerOrRoot(event, currentUserCompanyId);
         return event;
     }
 

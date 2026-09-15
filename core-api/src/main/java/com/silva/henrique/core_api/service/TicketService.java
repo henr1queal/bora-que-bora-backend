@@ -16,6 +16,7 @@ import com.silva.henrique.core_api.domain.tickettype.TicketType;
 import com.silva.henrique.core_api.domain.tickettype.TicketTypeRepository;
 import com.silva.henrique.core_api.domain.user.User;
 import com.silva.henrique.core_api.domain.user.UserRepository;
+import com.silva.henrique.core_api.security.CurrentUser;
 import com.silva.henrique.core_api.ticket.TicketPdfData;
 import com.silva.henrique.core_api.ticket.TicketPdfService;
 import com.silva.henrique.core_api.web.dto.DoorControlTicketOutput;
@@ -247,7 +248,7 @@ public class TicketService {
                 .findByCompanyIdAndUserIdAndStatus(event.getCompanyId(), currentUserId, CompanyMemberStatus.ACTIVE)
                 .map(member -> eventStaffRepository.existsByEventIdAndCompanyMemberId(event.getId(), member.getId()))
                 .orElse(false);
-        if (!isOwner && !isStaff) {
+        if (!isOwner && !isStaff && !CurrentUser.isRoot()) {
             throw new AccessDeniedException("Você não tem autorização pra validar ingressos deste evento.");
         }
     }

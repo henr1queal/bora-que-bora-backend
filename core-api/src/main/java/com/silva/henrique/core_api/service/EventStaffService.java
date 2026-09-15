@@ -9,6 +9,7 @@ import com.silva.henrique.core_api.domain.event.EventRepository;
 import com.silva.henrique.core_api.domain.eventstaff.EventStaff;
 import com.silva.henrique.core_api.domain.eventstaff.EventStaffRepository;
 import com.silva.henrique.core_api.email.EmailService;
+import com.silva.henrique.core_api.security.CurrentUser;
 import com.silva.henrique.core_api.web.dto.EventStaffInput;
 import com.silva.henrique.core_api.web.dto.EventStaffOutput;
 import org.springframework.security.access.AccessDeniedException;
@@ -100,7 +101,7 @@ public class EventStaffService {
 
     private void requireOwner(Event event, UUID currentUserId) {
         boolean isOwner = companyRepository.findById(event.getCompanyId()).map(c -> c.isOwnedBy(currentUserId)).orElse(false);
-        if (!isOwner) {
+        if (!isOwner && !CurrentUser.isRoot()) {
             throw new AccessDeniedException("Você não é o dono deste evento.");
         }
     }

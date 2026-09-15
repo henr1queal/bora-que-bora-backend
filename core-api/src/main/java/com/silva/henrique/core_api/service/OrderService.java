@@ -64,7 +64,7 @@ public class OrderService {
     /** Visão da produtora: quem comprou ingresso pro evento dela. */
     public Page<OrderOutput> listByEvent(UUID eventId, UUID currentUserCompanyId, Pageable pageable) {
         Event event = eventService.findOrThrow(eventId);
-        eventService.requireOwner(event, currentUserCompanyId);
+        eventService.requireOwnerOrRoot(event, currentUserCompanyId);
 
         Page<Order> orders = orderRepository.findByEventIdOrderByCreatedAtDesc(eventId, pageable);
         Names names = loadNames(orders.getContent());
