@@ -5,6 +5,8 @@ import com.silva.henrique.tickets_api.records.CheckoutMessageDTO;
 import com.silva.henrique.tickets_api.records.CheckoutRequestDTO;
 import com.silva.henrique.tickets_api.records.ReservationRequestDTO;
 import com.silva.henrique.tickets_api.records.ReservationResponseDTO;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -22,6 +24,7 @@ import java.util.UUID;
 @Service
 public class ReservationService {
 
+    private static final Logger log = LoggerFactory.getLogger(ReservationService.class);
     private static final String RESERVATION_KEY_PREFIX = "reservation:";
 
     private final StringRedisTemplate redisTemplate;
@@ -81,7 +84,20 @@ public class ReservationService {
         hold.put("expiresAt", String.valueOf(expiresAt.toEpochMilli()));
         hold.put("status", "HELD");
 
-        redisTemplate.opsForHash().putAll(RESERVATION_KEY_PREFIX + reservationId, hold);
+        // Investigação de uma divergência real e persistente de estoque Redis↔Postgres (menos no Redis
+        // do que o esperado, sem nenhum pedido PENDING associado): hipótese é que essa segunda chamada
+        // (não-atômica com o reserveScript acima) falhe às vezes DEPOIS do estoque já ter sido
+        // decrementado — nesse caso o estoque some pra sempre, porque não existe chave reservation:*
+        // pro sweeper devolver, e o cliente nunca chega a receber esse reservationId. Log só de
+        // visibilidade, sem mudar comportamento.
+        try {
+            redisTemplate.opsForHash().putAll(RESERVATION_KEY_PREFIX + reservationId, hold);
+        } catch (RuntimeException e) {
+            log.error("FALHA ao registrar hold da reserva {} após decrementar {} unidade(s) do lote {} — "
+                    + "estoque pode ter ficado órfão no Redis (sem chave reservation:* pra ser liberada "
+                    + "pelo sweeper).", reservationId, request.quantity(), batchId, e);
+            throw e;
+        }
 
         if (remaining == 0) {
             checkoutProducer.sendBatchSoldOut(new BatchSoldOutEventDTO(batchId, request.ticketTypeId(), request.eventId()));

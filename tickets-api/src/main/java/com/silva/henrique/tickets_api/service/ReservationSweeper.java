@@ -1,5 +1,7 @@
 package com.silva.henrique.tickets_api.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.Cursor;
 import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -14,6 +16,8 @@ import java.time.Instant;
  */
 @Component
 public class ReservationSweeper {
+
+    private static final Logger log = LoggerFactory.getLogger(ReservationSweeper.class);
 
     private final StringRedisTemplate redisTemplate;
     private final ReservationService reservationService;
@@ -33,7 +37,13 @@ public class ReservationSweeper {
                 String key = cursor.next();
                 Object expiresAt = redisTemplate.opsForHash().get(key, "expiresAt");
                 if (expiresAt != null && Long.parseLong((String) expiresAt) < now) {
-                    reservationService.releaseIfExpired(key);
+                    // Log de visibilidade — investigação de uma divergência real de estoque (ver
+                    // ReservationService.reserve): se essa reserva nunca ficasse "órfã" (sem chave
+                    // reservation:*), ela apareceria aqui liberada; se o log de erro do reserve()
+                    // aparecer sem uma liberação correspondente aqui depois, confirma a hipótese.
+                    if (reservationService.releaseIfExpired(key)) {
+                        log.info("Sweeper liberou hold expirado {} — estoque devolvido.", key);
+                    }
                 }
             }
         }
