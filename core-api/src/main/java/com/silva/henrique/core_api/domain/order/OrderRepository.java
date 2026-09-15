@@ -49,4 +49,24 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
         Long getTicketCount();
         BigDecimal getSubtotalSum();
     }
+
+    /**
+     * Faturamento da plataforma inteira — só PAID: REFUNDED devolve o valor total (inclusive a
+     * taxa de serviço) e reverte o split automaticamente na Asaas, então não é mais lucro; PENDING
+     * ainda não é dinheiro de verdade; FAILED/CANCELLED nunca chegaram a ser cobrados.
+     */
+    @Query("select count(o) as orderCount, coalesce(sum(o.quantity), 0) as ticketCount, " +
+            "coalesce(sum(o.subtotalAmount), 0) as producerPayoutSum, " +
+            "coalesce(sum(o.serviceFeeAmount), 0) as platformProfitSum, " +
+            "coalesce(sum(o.totalAmount), 0) as grossRevenueSum " +
+            "from Order o where o.status = 'PAID'")
+    PlatformStatsRow aggregatePaidGlobal();
+
+    interface PlatformStatsRow {
+        Long getOrderCount();
+        Long getTicketCount();
+        BigDecimal getProducerPayoutSum();
+        BigDecimal getPlatformProfitSum();
+        BigDecimal getGrossRevenueSum();
+    }
 }

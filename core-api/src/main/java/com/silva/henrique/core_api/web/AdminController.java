@@ -2,8 +2,10 @@ package com.silva.henrique.core_api.web;
 
 import com.silva.henrique.core_api.domain.event.EventStatus;
 import com.silva.henrique.core_api.service.EventService;
+import com.silva.henrique.core_api.service.OrderService;
 import com.silva.henrique.core_api.service.UserAdminService;
 import com.silva.henrique.core_api.web.dto.EventOutput;
+import com.silva.henrique.core_api.web.dto.PlatformStatsOutput;
 import com.silva.henrique.core_api.web.dto.RejectEventInput;
 import com.silva.henrique.core_api.web.dto.UserAdminOutput;
 import jakarta.validation.Valid;
@@ -28,10 +30,12 @@ public class AdminController {
 
     private final EventService eventService;
     private final UserAdminService userAdminService;
+    private final OrderService orderService;
 
-    public AdminController(EventService eventService, UserAdminService userAdminService) {
+    public AdminController(EventService eventService, UserAdminService userAdminService, OrderService orderService) {
         this.eventService = eventService;
         this.userAdminService = userAdminService;
+        this.orderService = orderService;
     }
 
     @GetMapping("/events/pending")
@@ -72,5 +76,10 @@ public class AdminController {
     public ResponseEntity<Void> unbanUser(@PathVariable UUID id) {
         userAdminService.unban(id);
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/platform-stats")
+    public ResponseEntity<PlatformStatsOutput> platformStats() {
+        return ResponseEntity.ok(orderService.getPlatformStats());
     }
 }

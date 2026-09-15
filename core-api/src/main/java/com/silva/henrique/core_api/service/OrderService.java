@@ -10,8 +10,10 @@ import com.silva.henrique.core_api.domain.tickettype.TicketType;
 import com.silva.henrique.core_api.domain.tickettype.TicketTypeRepository;
 import com.silva.henrique.core_api.domain.user.User;
 import com.silva.henrique.core_api.domain.user.UserRepository;
+import com.silva.henrique.core_api.security.CurrentUser;
 import com.silva.henrique.core_api.web.dto.EventStatsOutput;
 import com.silva.henrique.core_api.web.dto.OrderOutput;
+import com.silva.henrique.core_api.web.dto.PlatformStatsOutput;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
@@ -100,6 +102,14 @@ public class OrderService {
             }
         }
         return new EventStatsOutput(ticketsSold, ordersPaid, ordersPending, amountReceived, amountPending);
+    }
+
+    /** Faturamento da plataforma inteira — só ROOT, uma única query agregada (ver OrderRepository). */
+    public PlatformStatsOutput getPlatformStats() {
+        CurrentUser.requireRoot();
+        OrderRepository.PlatformStatsRow row = orderRepository.aggregatePaidGlobal();
+        return new PlatformStatsOutput(row.getTicketCount(), row.getOrderCount(), row.getGrossRevenueSum(),
+                row.getPlatformProfitSum(), row.getProducerPayoutSum());
     }
 
     private record Names(Map<UUID, String> events, Map<UUID, String> ticketTypes, Map<UUID, String> batches) {
