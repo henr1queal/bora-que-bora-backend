@@ -21,6 +21,7 @@ import com.silva.henrique.core_api.ticket.TicketPdfData;
 import com.silva.henrique.core_api.ticket.TicketPdfService;
 import com.silva.henrique.core_api.web.dto.DoorControlTicketOutput;
 import com.silva.henrique.core_api.web.dto.MyDoorControlEventOutput;
+import com.silva.henrique.core_api.web.dto.TicketLookupOutput;
 import com.silva.henrique.core_api.web.dto.TicketOutput;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
@@ -97,6 +98,37 @@ public class TicketService {
                     generateCode(), buyerCpfCnpj, holderName);
             ticketRepository.save(ticket);
         }
+    }
+
+    /**
+     * Só consulta — nunca valida. Usado pela portaria antes de confirmar entrada (fluxo em 2
+     * etapas: escanear mostra os dados, um clique explícito no "Confirmar entrada" é que chama
+     * checkin de verdade). Idempotente por natureza: pode ser chamado quantas vezes for escaneado o
+     * mesmo QR sem nenhum efeito colateral, então nunca precisa de debounce no backend.
+     */
+    public TicketLookupOutput lookupByCode(String code, UUID currentUserId) {
+        Ticket ticket = ticketRepository.findByCode(code)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Ingresso não encontrado."));
+
+        Event event = eventRepository.findById(ticket.getEventId())
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Evento não encontrado."));
+        requireOwnerOrStaff(event, currentUserId);
+
+        TicketType ticketType = ticketTypeRepository.findById(ticket.getTicketTypeId()).orElse(null);
+        User buyer = userRepository.findById(ticket.getBuyerUserId()).orElse(null);
+        int totalInOrder = ticketRepository.findByOrderIdOrderBySequenceInOrder(ticket.getOrderId()).size();
+
+        String holderName = ticket.getHolderName() != null && !ticket.getHolderName().isBlank()
+                ? ticket.getHolderName() : (buyer != null ? buyer.getName() : null);
+
+        return new TicketLookupOutput(
+                holderName,
+                buyer != null ? buyer.getName() : null,
+                ticketType != null ? ticketType.getName() : null,
+                ticket.getStatus(),
+                ticket.getUsedAt(),
+                ticket.getSequenceInOrder(),
+                totalInOrder);
     }
 
     /**

@@ -12,6 +12,7 @@ import com.silva.henrique.core_api.domain.eventstaff.EventStaffRepository;
 import com.silva.henrique.core_api.domain.ticket.Ticket;
 import com.silva.henrique.core_api.domain.ticket.TicketRepository;
 import com.silva.henrique.core_api.domain.ticket.TicketStatus;
+import com.silva.henrique.core_api.domain.tickettype.TicketType;
 import com.silva.henrique.core_api.domain.tickettype.TicketTypeRepository;
 import com.silva.henrique.core_api.domain.user.User;
 import com.silva.henrique.core_api.domain.user.UserRepository;
@@ -236,6 +237,66 @@ class TicketServiceTest {
         assertThatThrownBy(() -> ticketService.updateHolderName(ticket.getId(), buyerUserId, "X"))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("check-in");
+    }
+
+    @Test
+    void lookupByCode_donoDaEmpresa_devolveDadosSemValidar() {
+        UUID ownerId = UUID.randomUUID();
+        UUID companyId = UUID.randomUUID();
+        UUID buyerUserId = UUID.randomUUID();
+        Event event = eventOf(companyId);
+        Ticket ticket = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
+                buyerUserId, 2, "abc123", "11144477735", "Titular Um");
+        ReflectionTestUtils.setField(ticket, "id", UUID.randomUUID());
+
+        User buyer = new User("Comprador Teste", "comprador@teste.com", "hash");
+        ReflectionTestUtils.setField(buyer, "id", buyerUserId);
+
+        TicketType ticketType = new TicketType(event.getId(), "Pista", 0);
+        ReflectionTestUtils.setField(ticketType, "id", ticket.getTicketTypeId());
+
+        when(ticketRepository.findByCode("abc123")).thenReturn(Optional.of(ticket));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        when(companyRepository.findById(companyId))
+                .thenReturn(Optional.of(new Company(ownerId, "X", null, "a@a.com", "1")));
+        when(ticketTypeRepository.findById(ticket.getTicketTypeId())).thenReturn(Optional.of(ticketType));
+        when(userRepository.findById(buyerUserId)).thenReturn(Optional.of(buyer));
+        when(ticketRepository.findByOrderIdOrderBySequenceInOrder(ticket.getOrderId()))
+                .thenReturn(List.of(ticket, ticket));
+
+        var lookup = ticketService.lookupByCode("abc123", ownerId);
+
+        assertThat(lookup.holderName()).isEqualTo("Titular Um");
+        assertThat(lookup.buyerName()).isEqualTo("Comprador Teste");
+        assertThat(lookup.ticketTypeName()).isEqualTo("Pista");
+        assertThat(lookup.status()).isEqualTo(com.silva.henrique.core_api.domain.ticket.TicketStatus.VALID);
+        assertThat(lookup.sequenceInOrder()).isEqualTo(2);
+        assertThat(lookup.totalInOrder()).isEqualTo(2);
+        verify(ticketRepository, never()).markUsedIfValid(any(), any());
+    }
+
+    @Test
+    void lookupByCode_usuarioNaoAutorizado_negaAcesso() {
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId);
+        Ticket ticket = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), 1, "abc123", "11144477735");
+        when(ticketRepository.findByCode("abc123")).thenReturn(Optional.of(ticket));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        when(companyRepository.findById(companyId))
+                .thenReturn(Optional.of(new Company(UUID.randomUUID(), "X", null, "a@a.com", "1")));
+
+        assertThatThrownBy(() -> ticketService.lookupByCode("abc123", UUID.randomUUID()))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void lookupByCode_codigoInexistente_retorna404() {
+        when(ticketRepository.findByCode("naoexiste")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> ticketService.lookupByCode("naoexiste", UUID.randomUUID()))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("não encontrado");
     }
 
     @Test

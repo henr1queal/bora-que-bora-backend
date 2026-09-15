@@ -3,6 +3,7 @@ package com.silva.henrique.core_api.web;
 import com.silva.henrique.core_api.security.CurrentUser;
 import com.silva.henrique.core_api.service.TicketService;
 import com.silva.henrique.core_api.web.dto.CheckinInput;
+import com.silva.henrique.core_api.web.dto.TicketLookupOutput;
 import com.silva.henrique.core_api.web.dto.TicketOutput;
 import com.silva.henrique.core_api.web.dto.UpdateTicketHolderNameInput;
 import jakarta.validation.Valid;
@@ -27,6 +28,15 @@ public class TicketController {
 
     public TicketController(TicketService ticketService) {
         this.ticketService = ticketService;
+    }
+
+    /**
+     * Só consulta — chamado pela portaria a cada leitura de QR, antes do operador confirmar. Nunca
+     * valida o ingresso (ver TicketService.lookupByCode).
+     */
+    @GetMapping("/by-code/{code}")
+    public ResponseEntity<TicketLookupOutput> lookupByCode(@PathVariable String code) {
+        return ResponseEntity.ok(ticketService.lookupByCode(code, CurrentUser.id()));
     }
 
     /** Chamado pela tela de portaria — dono da empresa ou equipe autorizada (CompanyMember ativo). */
