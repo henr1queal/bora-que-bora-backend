@@ -27,6 +27,7 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http, JwtAuthenticationFilter jwtAuthenticationFilter,
                                             LoginRateLimitFilter loginRateLimitFilter,
+                                            ForgotPasswordRateLimitFilter forgotPasswordRateLimitFilter,
                                             CorsConfigurationSource corsConfigurationSource) throws Exception {
         http
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
@@ -37,7 +38,8 @@ public class SecurityConfig {
                         // não roda de novo nele (OncePerRequestFilter ignora dispatch de erro por padrão), então sem
                         // isso qualquer exceção (400/404/409...) virava 403 aqui, mascarando o status real.
                         .requestMatchers("/error").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login", "/auth/refresh", "/auth/logout").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/auth/register", "/auth/login", "/auth/refresh", "/auth/logout",
+                                "/auth/forgot-password", "/auth/reset-password").permitAll()
                         // "/events/*" (um segmento só) cobre GET /events e GET /events/{id}; "/events/*/ticket-types"
                         // também é público de propósito (página pública do evento mostra os tipos de ingresso e
                         // preço) — os dois usam CurrentUser.companyIdOrNull() e nunca lançam pra anônimo. Não usar
@@ -53,6 +55,7 @@ public class SecurityConfig {
                 .exceptionHandling(ex -> ex.authenticationEntryPoint(
                         (request, response, authException) -> response.sendError(HttpStatus.UNAUTHORIZED.value())))
                 .addFilterBefore(loginRateLimitFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(forgotPasswordRateLimitFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }

@@ -4,13 +4,16 @@ import com.silva.henrique.core_api.domain.company.CompanyRepository;
 import com.silva.henrique.core_api.domain.user.User;
 import com.silva.henrique.core_api.domain.user.UserRepository;
 import com.silva.henrique.core_api.domain.user.UserStatus;
+import com.silva.henrique.core_api.email.EmailService;
 import com.silva.henrique.core_api.security.JwtService;
+import com.silva.henrique.core_api.security.PasswordResetTokenService;
 import com.silva.henrique.core_api.security.RefreshTokenService;
 import com.silva.henrique.core_api.web.dto.AuthOutput;
 import com.silva.henrique.core_api.web.dto.BuyerProfileInput;
 import com.silva.henrique.core_api.web.dto.ChangePasswordInput;
 import com.silva.henrique.core_api.web.dto.LoginInput;
 import com.silva.henrique.core_api.web.dto.RegisterInput;
+import com.silva.henrique.core_api.web.dto.ResetPasswordInput;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,16 +34,21 @@ public class AuthService {
     private final JwtService jwtService;
     private final RefreshTokenService refreshTokenService;
     private final CompanyMemberService companyMemberService;
+    private final PasswordResetTokenService passwordResetTokenService;
+    private final EmailService emailService;
 
     public AuthService(UserRepository userRepository, CompanyRepository companyRepository, PasswordEncoder passwordEncoder,
                         JwtService jwtService, RefreshTokenService refreshTokenService,
-                        CompanyMemberService companyMemberService) {
+                        CompanyMemberService companyMemberService, PasswordResetTokenService passwordResetTokenService,
+                        EmailService emailService) {
         this.userRepository = userRepository;
         this.companyRepository = companyRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.refreshTokenService = refreshTokenService;
         this.companyMemberService = companyMemberService;
+        this.passwordResetTokenService = passwordResetTokenService;
+        this.emailService = emailService;
     }
 
     @Transactional
@@ -89,6 +97,24 @@ public class AuthService {
             throw new ResponseStatusException(UNAUTHORIZED, "Senha atual incorreta.");
         }
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+    }
+
+    /**
+     * Sempre "sucesso" do ponto de vista do chamador, exista ou não o e-mail — não vazar quais
+     * e-mails têm conta cadastrada. Só dispara e-mail se o usuário existir de verdade.
+     */
+    public void forgotPassword(String email) {
+        userRepository.findByEmail(email)
+                .ifPresent(user -> emailService.sendPasswordReset(user.getEmail(), passwordResetTokenService.issue(user.getId())));
+    }
+
+    @Transactional
+    public void resetPassword(ResetPasswordInput input) {
+        UUID userId = passwordResetTokenService.validateAndConsume(input.token())
+                .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "Link inválido ou expirado."));
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "Usuário não encontrado."));
+        user.setPasswordHash(passwordEncoder.encode(input.newPassword()));
     }
 
     @Transactional

@@ -3,9 +3,12 @@ package com.silva.henrique.core_api.service;
 import com.silva.henrique.core_api.domain.company.CompanyRepository;
 import com.silva.henrique.core_api.domain.user.User;
 import com.silva.henrique.core_api.domain.user.UserRepository;
+import com.silva.henrique.core_api.email.EmailService;
 import com.silva.henrique.core_api.security.JwtService;
+import com.silva.henrique.core_api.security.PasswordResetTokenService;
 import com.silva.henrique.core_api.security.RefreshTokenService;
 import com.silva.henrique.core_api.web.dto.LoginInput;
+import com.silva.henrique.core_api.web.dto.ResetPasswordInput;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,6 +23,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -37,19 +42,65 @@ class AuthServiceTest {
     private RefreshTokenService refreshTokenService;
     @Mock
     private CompanyMemberService companyMemberService;
+    @Mock
+    private PasswordResetTokenService passwordResetTokenService;
+    @Mock
+    private EmailService emailService;
 
     private AuthService authService;
 
     @BeforeEach
     void setUp() {
         authService = new AuthService(userRepository, companyRepository, passwordEncoder, jwtService,
-                refreshTokenService, companyMemberService);
+                refreshTokenService, companyMemberService, passwordResetTokenService, emailService);
     }
 
     private User activeUser() {
         User user = new User("Fulano", "fulano@teste.com", "hash-real");
         org.springframework.test.util.ReflectionTestUtils.setField(user, "id", UUID.randomUUID());
         return user;
+    }
+
+    @Test
+    void forgotPassword_emailExistente_emiteTokenEMandaEmail() {
+        User user = activeUser();
+        when(userRepository.findByEmail("fulano@teste.com")).thenReturn(Optional.of(user));
+        when(passwordResetTokenService.issue(user.getId())).thenReturn("token-bruto");
+
+        authService.forgotPassword("fulano@teste.com");
+
+        verify(emailService).sendPasswordReset("fulano@teste.com", "token-bruto");
+    }
+
+    @Test
+    void forgotPassword_emailInexistente_naoLancaNemMandaEmail() {
+        when(userRepository.findByEmail("ninguem@teste.com")).thenReturn(Optional.empty());
+
+        authService.forgotPassword("ninguem@teste.com");
+
+        verify(emailService, never()).sendPasswordReset(any(), any());
+        verify(passwordResetTokenService, never()).issue(any());
+    }
+
+    @Test
+    void resetPassword_tokenValido_trocaSenhaETokenNaoReutilizavel() {
+        User user = activeUser();
+        when(passwordResetTokenService.validateAndConsume("token-bruto")).thenReturn(Optional.of(user.getId()));
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(passwordEncoder.encode("novaSenha123")).thenReturn("novo-hash");
+
+        authService.resetPassword(new ResetPasswordInput("token-bruto", "novaSenha123"));
+
+        assertThat(user.getPasswordHash()).isEqualTo("novo-hash");
+    }
+
+    @Test
+    void resetPassword_tokenInvalidoOuExpirado_rejeitaCom401() {
+        when(passwordResetTokenService.validateAndConsume("token-invalido")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> authService.resetPassword(new ResetPasswordInput("token-invalido", "novaSenha123")))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("inválido");
     }
 
     @Test

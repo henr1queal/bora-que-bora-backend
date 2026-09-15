@@ -42,6 +42,16 @@ public class EmailService {
                 """.formatted(eventName, frontendOrigin));
     }
 
+    public void sendPasswordReset(String toEmail, String token) {
+        send(toEmail, "Redefinir senha — Bora que bora", """
+                Recebemos um pedido pra redefinir sua senha.
+
+                Acesse %s/redefinir-senha?token=%s pra criar uma nova senha. O link expira em 45 minutos.
+
+                Se você não pediu isso, ignore este e-mail — sua senha continua a mesma.
+                """.formatted(frontendOrigin, token));
+    }
+
     public void sendEventApproved(String toEmail, String eventName) {
         send(toEmail, "Evento aprovado — Bora que bora", """
                 Seu evento "%s" foi revisado e aprovado — já está publicado e visível no catálogo.

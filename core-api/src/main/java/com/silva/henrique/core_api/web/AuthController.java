@@ -6,8 +6,10 @@ import com.silva.henrique.core_api.service.AuthSession;
 import com.silva.henrique.core_api.web.dto.AuthOutput;
 import com.silva.henrique.core_api.web.dto.BuyerProfileInput;
 import com.silva.henrique.core_api.web.dto.ChangePasswordInput;
+import com.silva.henrique.core_api.web.dto.ForgotPasswordInput;
 import com.silva.henrique.core_api.web.dto.LoginInput;
 import com.silva.henrique.core_api.web.dto.RegisterInput;
+import com.silva.henrique.core_api.web.dto.ResetPasswordInput;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
@@ -88,6 +90,18 @@ public class AuthController {
             authService.logout(refreshToken);
         }
         clearSessionCookies(response);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<Void> forgotPassword(@Valid @RequestBody ForgotPasswordInput input) {
+        authService.forgotPassword(input.email());
+        return ResponseEntity.accepted().build();
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<Void> resetPassword(@Valid @RequestBody ResetPasswordInput input) {
+        authService.resetPassword(input);
         return ResponseEntity.noContent().build();
     }
 
