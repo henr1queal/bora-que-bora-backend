@@ -6,6 +6,7 @@ public record TicketPdfData(
         String eventName,
         String eventDateTime,
         String eventLocation,
+        String ageRatingLabel,
         String ticketTypeName,
         String holderName,
         int sequenceInOrder,

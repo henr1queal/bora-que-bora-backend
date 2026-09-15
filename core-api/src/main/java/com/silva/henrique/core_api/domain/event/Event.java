@@ -56,6 +56,14 @@ public class Event {
     @Column(nullable = false)
     private Instant startsAt;
 
+    /**
+     * Nula pra eventos criados antes desta funcionalidade existir (não trava edição do resto do
+     * perfil desses eventos — mesmo espírito do CNPJ opcional pra empresa já cadastrada). Obrigatória
+     * daqui pra frente via EventInput (@NotNull) tanto em create quanto em update.
+     */
+    @Enumerated(EnumType.STRING)
+    private AgeRating ageRating;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private EventStatus status = EventStatus.DRAFT;

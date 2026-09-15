@@ -1,5 +1,6 @@
 package com.silva.henrique.core_api.web.dto;
 
+import com.silva.henrique.core_api.domain.event.AgeRating;
 import com.silva.henrique.core_api.domain.event.BrazilianState;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -12,5 +13,6 @@ public record EventInput(
         @NotNull BrazilianState state,
         @NotBlank String city,
         String street,
-        @NotNull Instant startsAt) {
+        @NotNull Instant startsAt,
+        @NotNull AgeRating ageRating) {
 }

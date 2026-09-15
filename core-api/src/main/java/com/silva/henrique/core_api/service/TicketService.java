@@ -189,6 +189,7 @@ public class TicketService {
                 event.getName(),
                 DATE_TIME_FORMATTER.format(event.getStartsAt()),
                 location,
+                event.getAgeRating() != null ? event.getAgeRating().label() : null,
                 ticketType.getName(),
                 holderName,
                 ticket.getSequenceInOrder(),

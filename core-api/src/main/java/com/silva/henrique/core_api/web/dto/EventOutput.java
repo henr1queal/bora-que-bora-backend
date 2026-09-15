@@ -1,5 +1,6 @@
 package com.silva.henrique.core_api.web.dto;
 
+import com.silva.henrique.core_api.domain.event.AgeRating;
 import com.silva.henrique.core_api.domain.event.BrazilianState;
 import com.silva.henrique.core_api.domain.event.EventStatus;
 
@@ -19,5 +20,6 @@ public record EventOutput(
         Instant startsAt,
         EventStatus status,
         String rejectionReason,
-        boolean gatesOpen) {
+        boolean gatesOpen,
+        AgeRating ageRating) {
 }

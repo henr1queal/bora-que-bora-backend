@@ -2,6 +2,7 @@ package com.silva.henrique.core_api.service;
 
 import com.silva.henrique.core_api.domain.batch.BatchRepository;
 import com.silva.henrique.core_api.domain.company.CompanyRepository;
+import com.silva.henrique.core_api.domain.event.AgeRating;
 import com.silva.henrique.core_api.domain.event.BrazilianState;
 import com.silva.henrique.core_api.domain.event.Event;
 import com.silva.henrique.core_api.domain.event.EventRepository;
@@ -74,7 +75,7 @@ class EventServiceTest {
     }
 
     private EventInput inputWithStartsAt(Instant startsAt) {
-        return new EventInput("Show Teste", "<p>x</p>", BrazilianState.AL, "Maceió", "Rua X", startsAt);
+        return new EventInput("Show Teste", "<p>x</p>", BrazilianState.AL, "Maceió", "Rua X", startsAt, AgeRating.SIXTEEN);
     }
 
     private Event eventOf(UUID companyId, Instant startsAt) {

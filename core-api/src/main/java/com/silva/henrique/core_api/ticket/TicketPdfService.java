@@ -138,6 +138,7 @@ public class TicketPdfService {
         float valueWidth = CONTENT_WIDTH - 32;
         rows.add(new InfoRow("DATA E HORA", wrap(data.eventDateTime(), REGULAR, 12, valueWidth)));
         rows.add(new InfoRow("LOCAL", wrap(data.eventLocation(), REGULAR, 12, valueWidth)));
+        rows.add(new InfoRow("CLASSIFICAÇÃO INDICATIVA", wrap(data.ageRatingLabel(), REGULAR, 12, valueWidth)));
         rows.add(new InfoRow("TIPO DE INGRESSO", wrap(data.ticketTypeName(), REGULAR, 12, valueWidth)));
         rows.add(new InfoRow("TITULAR", wrap(data.holderName(), REGULAR, 12, valueWidth)));
 

@@ -70,6 +70,7 @@ public class EventService {
         requireFutureStartsAt(input.startsAt());
         Event event = new Event(companyId, input.name(), htmlSanitizerService.sanitize(input.description()),
                 input.state(), input.city(), input.street(), input.startsAt());
+        event.setAgeRating(input.ageRating());
         eventRepository.save(event);
         return toOutput(event);
     }
@@ -133,6 +134,7 @@ public class EventService {
         event.setCity(input.city());
         event.setStreet(input.street());
         event.setStartsAt(input.startsAt());
+        event.setAgeRating(input.ageRating());
         return toOutput(event);
     }
 
@@ -294,6 +296,7 @@ public class EventService {
     private EventOutput toOutput(Event event) {
         return new EventOutput(event.getId(), event.getCompanyId(), event.getName(), event.getDescription(),
                 event.getState(), event.getCity(), event.getStreet(), event.getImageUrl(), event.getImageThumbnailUrl(),
-                event.getStartsAt(), event.getStatus(), event.getRejectionReason(), event.isGatesOpen());
+                event.getStartsAt(), event.getStatus(), event.getRejectionReason(), event.isGatesOpen(),
+                event.getAgeRating());
     }
 }

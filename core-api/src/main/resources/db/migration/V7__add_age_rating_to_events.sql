@@ -1,0 +1,1 @@
+ALTER TABLE events ADD COLUMN age_rating VARCHAR(20);
