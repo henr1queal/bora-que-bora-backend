@@ -4,6 +4,7 @@ import com.silva.henrique.core_api.domain.batch.Batch;
 import com.silva.henrique.core_api.domain.batch.BatchRepository;
 import com.silva.henrique.core_api.domain.company.Company;
 import com.silva.henrique.core_api.domain.company.CompanyRepository;
+import com.silva.henrique.core_api.domain.event.AgeRating;
 import com.silva.henrique.core_api.domain.event.BrazilianState;
 import com.silva.henrique.core_api.domain.event.Event;
 import com.silva.henrique.core_api.domain.event.EventRepository;
@@ -77,6 +78,7 @@ public class DevDataSeeder implements CommandLineRunner {
         Event event = new Event(company.getId(), "Show Demo",
                 "<p>Evento de demonstração criado automaticamente pelo seeder de dev.</p>",
                 BrazilianState.AL, "Maceió", "Praça Sinimbu", Instant.now().plus(30, ChronoUnit.DAYS));
+        event.setAgeRating(AgeRating.SIXTEEN);
         event.linkImages(SEED_IMAGE_URL, SEED_IMAGE_THUMBNAIL_URL);
         eventRepository.save(event);
 
@@ -115,6 +117,7 @@ public class DevDataSeeder implements CommandLineRunner {
                     "<p>Evento de demonstração criado automaticamente pelo seeder de dev.</p>",
                     BrazilianState.valueOf(location[1]), location[0], "Praça Central",
                     Instant.now().plus(30L + i * 3, ChronoUnit.DAYS));
+            extraEvent.setAgeRating(AgeRating.values()[i % AgeRating.values().length]);
             extraEvent.linkImages(SEED_IMAGE_URL, SEED_IMAGE_THUMBNAIL_URL);
             eventRepository.save(extraEvent);
 
