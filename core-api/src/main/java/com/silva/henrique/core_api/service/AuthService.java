@@ -88,6 +88,20 @@ public class AuthService {
         refreshTokenService.revoke(rawRefreshToken);
     }
 
+    /**
+     * Confirma a sessão via access token só — sem tocar no refresh token. Usado no lugar de
+     * refresh() pra hidratar/revalidar a sessão no frontend (mount, retomar foco da aba): refresh()
+     * ali disparava a cada aba/foco, e como o refresh token é de uso único (rotaciona e invalida o
+     * anterior no mesmo instante — RefreshTokenService.validateAndRotate), duas abas revalidando
+     * quase ao mesmo tempo com o mesmo token faziam a segunda cair em 401 mesmo com sessão válida.
+     */
+    public AuthOutput getCurrentUser(UUID userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "Sessão expirada. Faça login novamente."));
+        requireNotBanned(user);
+        return toOutput(user);
+    }
+
     @Transactional
     public void changePassword(UUID userId, ChangePasswordInput request) {
         User user = userRepository.findById(userId)

@@ -129,6 +129,39 @@ class AuthServiceTest {
     }
 
     @Test
+    void getCurrentUser_usuarioExistenteEAtivo_devolveDadosSemTocarNoRefreshToken() {
+        User user = activeUser();
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+
+        var output = authService.getCurrentUser(user.getId());
+
+        assertThat(output.email()).isEqualTo("fulano@teste.com");
+        verify(refreshTokenService, never()).validateAndRotate(any());
+        verify(refreshTokenService, never()).issue(any());
+    }
+
+    @Test
+    void getCurrentUser_usuarioBanido_rejeitaCom403() {
+        User user = activeUser();
+        user.ban();
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+
+        assertThatThrownBy(() -> authService.getCurrentUser(user.getId()))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("banida");
+    }
+
+    @Test
+    void getCurrentUser_usuarioNaoEncontrado_rejeitaCom401() {
+        UUID userId = UUID.randomUUID();
+        when(userRepository.findById(userId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> authService.getCurrentUser(userId))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("Sessão expirada");
+    }
+
+    @Test
     void login_senhaErrada_rejeitaAntesDeChecarBanimento() {
         User user = activeUser();
         user.ban();

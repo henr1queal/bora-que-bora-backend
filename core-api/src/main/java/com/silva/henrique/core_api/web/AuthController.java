@@ -18,6 +18,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -81,6 +82,15 @@ public class AuthController {
         AuthSession session = authService.refresh(refreshToken);
         setSessionCookies(response, session);
         return ResponseEntity.ok(session.user());
+    }
+
+    /**
+     * Revalida a sessão via access token só (nunca rotaciona o refresh token) — usado pelo frontend
+     * pra hidratar/revalidar no lugar de bater direto em /auth/refresh (ver AuthService.getCurrentUser).
+     */
+    @GetMapping("/me")
+    public ResponseEntity<AuthOutput> me() {
+        return ResponseEntity.ok(authService.getCurrentUser(CurrentUser.id()));
     }
 
     @PostMapping("/logout")
