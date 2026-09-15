@@ -12,7 +12,14 @@ import java.util.UUID;
 
 public interface OrderRepository extends JpaRepository<Order, UUID> {
 
-    Page<Order> findByBuyerUserIdOrderByCreatedAtDesc(UUID buyerUserId, Pageable pageable);
+    /**
+     * "Meus pedidos" do comprador — nunca mostra pedido que nunca chegou a ser pago de verdade
+     * (FAILED: checkout que não deu certo; CANCELLED: evento cancelado antes de qualquer cobrança).
+     * PENDING continua visível (ainda pode virar PAID), assim como PAID/REFUNDED/REFUND_FAILED
+     * (todos só alcançáveis a partir de PAID — nunca reabertos a partir de um pedido nunca-pago).
+     */
+    Page<Order> findByBuyerUserIdAndStatusNotInOrderByCreatedAtDesc(UUID buyerUserId, List<String> excludedStatuses,
+                                                                     Pageable pageable);
 
     Page<Order> findByEventIdOrderByCreatedAtDesc(UUID eventId, Pageable pageable);
 

@@ -55,8 +55,11 @@ public class OrderService {
         this.ticketService = ticketService;
     }
 
+    private static final List<String> NEVER_PAID_STATUSES = List.of("FAILED", "CANCELLED");
+
     public Page<OrderOutput> listMine(UUID buyerUserId, Pageable pageable) {
-        Page<Order> orders = orderRepository.findByBuyerUserIdOrderByCreatedAtDesc(buyerUserId, pageable);
+        Page<Order> orders = orderRepository.findByBuyerUserIdAndStatusNotInOrderByCreatedAtDesc(
+                buyerUserId, NEVER_PAID_STATUSES, pageable);
         Names names = loadNames(orders.getContent());
         return orders.map(order -> toOutput(order, null, null, names));
     }
