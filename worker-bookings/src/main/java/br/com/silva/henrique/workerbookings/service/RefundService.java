@@ -65,15 +65,38 @@ public class RefundService {
         BatchStockView activeBatch = batchStockRepository
                 .findFirstByTicketTypeIdAndStatus(order.getTicketTypeId(), "ACTIVE")
                 .orElse(null);
-        if (activeBatch == null) {
-            log.info("Pedido {} estornado, mas não há lote ativo pro tipo de ingresso {} — estoque não devolvido.",
-                    order.getId(), order.getTicketTypeId());
+        if (activeBatch != null) {
+            batchStockRepository.incrementAvailable(activeBatch.getId(), order.getQuantity());
+            redisTemplate.opsForValue().increment("batch:" + activeBatch.getId() + ":available", order.getQuantity());
+            log.info("Pedido {} estornado — {} unidade(s) devolvida(s) ao lote ativo {} (não ao lote original {}).",
+                    order.getId(), order.getQuantity(), activeBatch.getId(), order.getBatchId());
             return;
         }
-        batchStockRepository.incrementAvailable(activeBatch.getId(), order.getQuantity());
-        redisTemplate.opsForValue().increment("batch:" + activeBatch.getId() + ":available", order.getQuantity());
-        log.info("Pedido {} estornado — {} unidade(s) devolvida(s) ao lote ativo {} (não ao lote original {}).",
-                order.getId(), order.getQuantity(), activeBatch.getId(), order.getBatchId());
+
+        // Nenhum lote ACTIVE — o tipo de ingresso esgotou por completo (o último lote vendeu tudo e
+        // não havia próximo lote SCHEDULED pra assumir). Reabre o lote esgotado de sequência mais
+        // alta (o que estava vendendo por último antes de zerar) em vez de simplesmente desistir —
+        // é esse lote que teria ficado ACTIVE se o estorno tivesse chegado um instante antes.
+        BatchStockView lastSoldOut = batchStockRepository
+                .findFirstByTicketTypeIdAndStatusOrderBySequenceDesc(order.getTicketTypeId(), "SOLD_OUT")
+                .orElse(null);
+        if (lastSoldOut == null) {
+            log.info("Pedido {} estornado, mas não há lote ativo nem esgotado pra reabrir no tipo de ingresso {} "
+                    + "— estoque não devolvido.", order.getId(), order.getTicketTypeId());
+            return;
+        }
+
+        batchStockRepository.reopenAndIncrementAvailable(lastSoldOut.getId(), order.getQuantity());
+        // Espelha republishActiveBatchPointer do core-api: reaponta o lote ativo do tipo de ingresso
+        // e republica o preço. "available" some do Redis quando um lote esgota (retireBatch) — um
+        // INCRBY numa chave inexistente parte de 0, então isso já deixa o contador certo sozinho.
+        redisTemplate.opsForValue().set("batch:" + lastSoldOut.getId() + ":price", lastSoldOut.getPrice().toPlainString());
+        redisTemplate.opsForValue().increment("batch:" + lastSoldOut.getId() + ":available", order.getQuantity());
+        redisTemplate.opsForValue().set("ticketType:" + order.getTicketTypeId() + ":activeBatch",
+                lastSoldOut.getId().toString());
+        log.info("Pedido {} estornado — nenhum lote ativo pro tipo de ingresso {}; reabriu o lote {} "
+                + "(sequência mais alta esgotada) e devolveu {} unidade(s).",
+                order.getId(), order.getTicketTypeId(), lastSoldOut.getId(), order.getQuantity());
     }
 
     private void notifyBuyer(Order order) {

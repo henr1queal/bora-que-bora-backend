@@ -182,17 +182,56 @@ class RefundServiceTest {
     }
 
     @Test
-    void refundOne_sucesso_semLoteAtivo_naoIncrementaNadaSemQuebrar() {
+    void refundOne_sucesso_semLoteAtivoNemEsgotado_naoIncrementaNadaSemQuebrar() {
         Order order = paidOrder("pay_abc123");
         when(paymentGateway.refund(order.getId(), "pay_abc123", order.getTotalAmount()))
                 .thenReturn(new PaymentResult(true, "pay_abc123", "ok"));
         lenient().when(userRepository.findById(any())).thenReturn(Optional.empty());
         lenient().when(eventCompanyRepository.findById(any())).thenReturn(Optional.empty());
+        when(batchStockRepository.findFirstByTicketTypeIdAndStatus(order.getTicketTypeId(), "ACTIVE"))
+                .thenReturn(Optional.empty());
+        when(batchStockRepository.findFirstByTicketTypeIdAndStatusOrderBySequenceDesc(order.getTicketTypeId(), "SOLD_OUT"))
+                .thenReturn(Optional.empty());
 
         refundService.refundOne(order);
 
         verify(batchStockRepository, never()).incrementAvailable(any(), anyInt());
+        verify(batchStockRepository, never()).reopenAndIncrementAvailable(any(), anyInt());
         verify(redisTemplate, never()).opsForValue();
+    }
+
+    /**
+     * Regressão: tipo de ingresso esgotado por completo (todos os lotes SOLD_OUT, nenhum ACTIVE) —
+     * o estorno tinha que reabrir o lote de sequência mais alta (o último que vendia antes de
+     * zerar), não só creditar em silêncio sem reabrir nada (bug real relatado em produção: painel
+     * mostrava "X/Y disponíveis" mas o badge continuava "Esgotado" e o comprador via "nenhum lote
+     * disponível", porque o status nunca voltava pra ACTIVE).
+     */
+    @Test
+    void refundOne_sucesso_semLoteAtivoComLoteEsgotado_reabreOLoteDeSequenciaMaisAlta() {
+        Order order = paidOrder("pay_abc123");
+        when(paymentGateway.refund(order.getId(), "pay_abc123", order.getTotalAmount()))
+                .thenReturn(new PaymentResult(true, "pay_abc123", "ok"));
+        lenient().when(userRepository.findById(any())).thenReturn(Optional.empty());
+        lenient().when(eventCompanyRepository.findById(any())).thenReturn(Optional.empty());
+        when(batchStockRepository.findFirstByTicketTypeIdAndStatus(order.getTicketTypeId(), "ACTIVE"))
+                .thenReturn(Optional.empty());
+
+        UUID lastSoldOutId = UUID.randomUUID();
+        BatchStockView lastSoldOut = new BatchStockView();
+        ReflectionTestUtils.setField(lastSoldOut, "id", lastSoldOutId);
+        ReflectionTestUtils.setField(lastSoldOut, "price", new BigDecimal("30.99"));
+        when(batchStockRepository.findFirstByTicketTypeIdAndStatusOrderBySequenceDesc(order.getTicketTypeId(), "SOLD_OUT"))
+                .thenReturn(Optional.of(lastSoldOut));
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+
+        refundService.refundOne(order);
+
+        verify(batchStockRepository).reopenAndIncrementAvailable(lastSoldOutId, order.getQuantity());
+        verify(batchStockRepository, never()).incrementAvailable(any(), anyInt());
+        verify(valueOperations).set("batch:" + lastSoldOutId + ":price", "30.99");
+        verify(valueOperations).increment("batch:" + lastSoldOutId + ":available", order.getQuantity());
+        verify(valueOperations).set("ticketType:" + order.getTicketTypeId() + ":activeBatch", lastSoldOutId.toString());
     }
 
     @Test

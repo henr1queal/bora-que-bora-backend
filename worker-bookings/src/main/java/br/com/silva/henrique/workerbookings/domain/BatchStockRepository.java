@@ -22,4 +22,18 @@ public interface BatchStockRepository extends JpaRepository<BatchStockView, UUID
     void incrementAvailable(@Param("id") UUID id, @Param("quantity") int quantity);
 
     Optional<BatchStockView> findFirstByTicketTypeIdAndStatus(UUID ticketTypeId, String status);
+
+    /** O lote esgotado de sequência mais alta é o que estava vendendo por último antes de zerar — é
+     * ele que reabre quando um estorno chega e não há nenhum lote ACTIVE pra creditar. */
+    Optional<BatchStockView> findFirstByTicketTypeIdAndStatusOrderBySequenceDesc(UUID ticketTypeId, String status);
+
+    /** Reverte um esgotamento — equivalente a Batch.reopen() do core-api, mas aplicado direto pela
+     * tabela compartilhada (worker-bookings não tem acesso ao processo do core-api pra chamar o
+     * método Java). Soma a quantidade estornada no mesmo UPDATE — não fica zerado sem estoque entre
+     * as duas escritas. */
+    @Transactional
+    @Modifying
+    @Query("update BatchStockView b set b.status = 'ACTIVE', b.soldOutAt = null, "
+            + "b.quantityAvailable = b.quantityAvailable + :quantity where b.id = :id")
+    void reopenAndIncrementAvailable(@Param("id") UUID id, @Param("quantity") int quantity);
 }

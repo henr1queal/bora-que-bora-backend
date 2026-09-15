@@ -8,6 +8,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.UUID;
 
 /**
@@ -33,4 +34,9 @@ public class BatchStockView {
     private int quantityAvailable;
 
     private String status;
+
+    private int sequence;
+
+    @Column(name = "sold_out_at")
+    private Instant soldOutAt;
 }
