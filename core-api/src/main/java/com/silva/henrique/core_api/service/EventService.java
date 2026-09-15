@@ -71,6 +71,9 @@ public class EventService {
         Event event = new Event(companyId, input.name(), htmlSanitizerService.sanitize(input.description()),
                 input.state(), input.city(), input.street(), input.startsAt());
         event.setAgeRating(input.ageRating());
+        event.setRefundCutoffHours(input.refundCutoffHours());
+        event.setHolderNameChangeEnabled(input.holderNameChangeEnabled());
+        event.setHolderNameChangeCutoffHours(input.holderNameChangeCutoffHours());
         eventRepository.save(event);
         return toOutput(event);
     }
@@ -135,6 +138,9 @@ public class EventService {
         event.setStreet(input.street());
         event.setStartsAt(input.startsAt());
         event.setAgeRating(input.ageRating());
+        event.setRefundCutoffHours(input.refundCutoffHours());
+        event.setHolderNameChangeEnabled(input.holderNameChangeEnabled());
+        event.setHolderNameChangeCutoffHours(input.holderNameChangeCutoffHours());
         return toOutput(event);
     }
 
@@ -297,6 +303,7 @@ public class EventService {
         return new EventOutput(event.getId(), event.getCompanyId(), event.getName(), event.getDescription(),
                 event.getState(), event.getCity(), event.getStreet(), event.getImageUrl(), event.getImageThumbnailUrl(),
                 event.getStartsAt(), event.getStatus(), event.getRejectionReason(), event.isGatesOpen(),
-                event.getAgeRating());
+                event.getAgeRating(), event.getRefundCutoffHours(), event.isHolderNameChangeEnabled(),
+                event.getHolderNameChangeCutoffHours());
     }
 }
