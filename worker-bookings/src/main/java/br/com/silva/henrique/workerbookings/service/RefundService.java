@@ -12,7 +12,6 @@ import br.com.silva.henrique.workerbookings.payment.PaymentGateway;
 import br.com.silva.henrique.workerbookings.payment.PaymentResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -27,12 +26,12 @@ public class RefundService {
     private final EventCompanyRepository eventCompanyRepository;
     private final CompanyWalletRepository companyWalletRepository;
     private final BatchStockRepository batchStockRepository;
-    private final StringRedisTemplate redisTemplate;
+    private final BatchStockCreditService batchStockCreditService;
 
     public RefundService(OrderRepository orderRepository, PaymentGateway paymentGateway,
                           UserRepository userRepository, EmailService emailService,
                           EventCompanyRepository eventCompanyRepository, CompanyWalletRepository companyWalletRepository,
-                          BatchStockRepository batchStockRepository, StringRedisTemplate redisTemplate) {
+                          BatchStockRepository batchStockRepository, BatchStockCreditService batchStockCreditService) {
         this.orderRepository = orderRepository;
         this.paymentGateway = paymentGateway;
         this.userRepository = userRepository;
@@ -40,7 +39,7 @@ public class RefundService {
         this.eventCompanyRepository = eventCompanyRepository;
         this.companyWalletRepository = companyWalletRepository;
         this.batchStockRepository = batchStockRepository;
-        this.redisTemplate = redisTemplate;
+        this.batchStockCreditService = batchStockCreditService;
     }
 
     public void refundOne(Order order) {
@@ -60,16 +59,22 @@ public class RefundService {
         }
     }
 
-    /** Devolve a unidade pro lote ativo hoje (não o original) — nunca reabre um lote antigo pro comprador ver. */
+    /**
+     * Devolve a unidade pro lote ativo hoje (não o original) — nunca reabre um lote antigo pro
+     * comprador ver. O crédito em si (trava a linha, nunca deixa quantityAvailable passar de
+     * quantityTotal) mora em BatchStockCreditService — ver o porquê lá.
+     */
     private void restockToActiveBatch(Order order) {
         BatchStockView activeBatch = batchStockRepository
                 .findFirstByTicketTypeIdAndStatus(order.getTicketTypeId(), "ACTIVE")
                 .orElse(null);
         if (activeBatch != null) {
-            batchStockRepository.incrementAvailable(activeBatch.getId(), order.getQuantity());
-            redisTemplate.opsForValue().increment("batch:" + activeBatch.getId() + ":available", order.getQuantity());
-            log.info("Pedido {} estornado — {} unidade(s) devolvida(s) ao lote ativo {} (não ao lote original {}).",
-                    order.getId(), order.getQuantity(), activeBatch.getId(), order.getBatchId());
+            int novoDisponivel = batchStockCreditService.creditActiveBatch(
+                    activeBatch.getId(), order.getQuantity(), order.getId());
+            log.info("Pedido {} estornado — {} unidade(s) devolvida(s) ao lote ativo {} (não ao lote original {}) "
+                    + "— disponível agora {}/{}.",
+                    order.getId(), order.getQuantity(), activeBatch.getId(), order.getBatchId(),
+                    novoDisponivel, activeBatch.getQuantityTotal());
             return;
         }
 
@@ -86,17 +91,12 @@ public class RefundService {
             return;
         }
 
-        batchStockRepository.reopenAndIncrementAvailable(lastSoldOut.getId(), order.getQuantity());
-        // Espelha republishActiveBatchPointer do core-api: reaponta o lote ativo do tipo de ingresso
-        // e republica o preço. "available" some do Redis quando um lote esgota (retireBatch) — um
-        // INCRBY numa chave inexistente parte de 0, então isso já deixa o contador certo sozinho.
-        redisTemplate.opsForValue().set("batch:" + lastSoldOut.getId() + ":price", lastSoldOut.getPrice().toPlainString());
-        redisTemplate.opsForValue().increment("batch:" + lastSoldOut.getId() + ":available", order.getQuantity());
-        redisTemplate.opsForValue().set("ticketType:" + order.getTicketTypeId() + ":activeBatch",
-                lastSoldOut.getId().toString());
+        BatchStockView reopened = batchStockCreditService.reopenAndCredit(
+                lastSoldOut.getId(), order.getQuantity(), order.getId());
         log.info("Pedido {} estornado — nenhum lote ativo pro tipo de ingresso {}; reabriu o lote {} "
-                + "(sequência mais alta esgotada) e devolveu {} unidade(s).",
-                order.getId(), order.getTicketTypeId(), lastSoldOut.getId(), order.getQuantity());
+                + "(sequência mais alta esgotada) — disponível agora {}/{}.",
+                order.getId(), order.getTicketTypeId(), reopened.getId(),
+                reopened.getQuantityAvailable(), reopened.getQuantityTotal());
     }
 
     private void notifyBuyer(Order order) {

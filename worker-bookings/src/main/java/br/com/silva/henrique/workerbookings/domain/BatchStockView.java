@@ -6,6 +6,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -30,13 +31,19 @@ public class BatchStockView {
 
     private BigDecimal price;
 
+    @Setter
     @Column(name = "quantity_available")
     private int quantityAvailable;
 
+    @Column(name = "quantity_total")
+    private int quantityTotal;
+
+    @Setter
     private String status;
 
     private int sequence;
 
+    @Setter
     @Column(name = "sold_out_at")
     private Instant soldOutAt;
 }

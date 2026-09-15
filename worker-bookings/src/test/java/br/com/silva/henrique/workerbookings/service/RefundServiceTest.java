@@ -18,8 +18,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
@@ -30,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -60,10 +59,7 @@ class RefundServiceTest {
     private BatchStockRepository batchStockRepository;
 
     @Mock
-    private StringRedisTemplate redisTemplate;
-
-    @Mock
-    private ValueOperations<String, String> valueOperations;
+    private BatchStockCreditService batchStockCreditService;
 
     @InjectMocks
     private RefundService refundService;
@@ -159,7 +155,7 @@ class RefundServiceTest {
     }
 
     @Test
-    void refundOne_sucesso_comLoteAtivo_devolveEstoqueNoLoteAtivoNaoNoOriginal() {
+    void refundOne_sucesso_comLoteAtivo_creditaViaBatchStockCreditServiceNaoNoLoteOriginal() {
         Order order = paidOrder("pay_abc123");
         when(paymentGateway.refund(order.getId(), "pay_abc123", order.getTotalAmount()))
                 .thenReturn(new PaymentResult(true, "pay_abc123", "ok"));
@@ -169,20 +165,21 @@ class RefundServiceTest {
         UUID activeBatchId = UUID.randomUUID();
         BatchStockView activeBatch = new BatchStockView();
         ReflectionTestUtils.setField(activeBatch, "id", activeBatchId);
+        ReflectionTestUtils.setField(activeBatch, "quantityTotal", 20);
         when(batchStockRepository.findFirstByTicketTypeIdAndStatus(order.getTicketTypeId(), "ACTIVE"))
                 .thenReturn(Optional.of(activeBatch));
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(batchStockCreditService.creditActiveBatch(activeBatchId, order.getQuantity(), order.getId()))
+                .thenReturn(2);
 
         refundService.refundOne(order);
 
-        verify(batchStockRepository).incrementAvailable(activeBatchId, order.getQuantity());
-        verify(valueOperations).increment("batch:" + activeBatchId + ":available", order.getQuantity());
-        // nunca mexe no lote original do pedido — só no que está ativo agora
-        verify(batchStockRepository, never()).incrementAvailable(order.getBatchId(), order.getQuantity());
+        verify(batchStockCreditService).creditActiveBatch(activeBatchId, order.getQuantity(), order.getId());
+        // nunca credita no lote original do pedido — só no que está ativo agora
+        verify(batchStockCreditService, never()).creditActiveBatch(eq(order.getBatchId()), anyInt(), any());
     }
 
     @Test
-    void refundOne_sucesso_semLoteAtivoNemEsgotado_naoIncrementaNadaSemQuebrar() {
+    void refundOne_sucesso_semLoteAtivoNemEsgotado_naoCreditaNadaSemQuebrar() {
         Order order = paidOrder("pay_abc123");
         when(paymentGateway.refund(order.getId(), "pay_abc123", order.getTotalAmount()))
                 .thenReturn(new PaymentResult(true, "pay_abc123", "ok"));
@@ -195,20 +192,17 @@ class RefundServiceTest {
 
         refundService.refundOne(order);
 
-        verify(batchStockRepository, never()).incrementAvailable(any(), anyInt());
-        verify(batchStockRepository, never()).reopenAndIncrementAvailable(any(), anyInt());
-        verify(redisTemplate, never()).opsForValue();
+        verify(batchStockCreditService, never()).creditActiveBatch(any(), anyInt(), any());
+        verify(batchStockCreditService, never()).reopenAndCredit(any(), anyInt(), any());
     }
 
     /**
      * Regressão: tipo de ingresso esgotado por completo (todos os lotes SOLD_OUT, nenhum ACTIVE) —
      * o estorno tinha que reabrir o lote de sequência mais alta (o último que vendia antes de
-     * zerar), não só creditar em silêncio sem reabrir nada (bug real relatado em produção: painel
-     * mostrava "X/Y disponíveis" mas o badge continuava "Esgotado" e o comprador via "nenhum lote
-     * disponível", porque o status nunca voltava pra ACTIVE).
+     * zerar), não só creditar em silêncio sem reabrir nada.
      */
     @Test
-    void refundOne_sucesso_semLoteAtivoComLoteEsgotado_reabreOLoteDeSequenciaMaisAlta() {
+    void refundOne_sucesso_semLoteAtivoComLoteEsgotado_reabreOLoteDeSequenciaMaisAltaViaBatchStockCreditService() {
         Order order = paidOrder("pay_abc123");
         when(paymentGateway.refund(order.getId(), "pay_abc123", order.getTotalAmount()))
                 .thenReturn(new PaymentResult(true, "pay_abc123", "ok"));
@@ -221,17 +215,17 @@ class RefundServiceTest {
         BatchStockView lastSoldOut = new BatchStockView();
         ReflectionTestUtils.setField(lastSoldOut, "id", lastSoldOutId);
         ReflectionTestUtils.setField(lastSoldOut, "price", new BigDecimal("30.99"));
+        ReflectionTestUtils.setField(lastSoldOut, "quantityAvailable", order.getQuantity());
+        ReflectionTestUtils.setField(lastSoldOut, "quantityTotal", 20);
         when(batchStockRepository.findFirstByTicketTypeIdAndStatusOrderBySequenceDesc(order.getTicketTypeId(), "SOLD_OUT"))
                 .thenReturn(Optional.of(lastSoldOut));
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(batchStockCreditService.reopenAndCredit(lastSoldOutId, order.getQuantity(), order.getId()))
+                .thenReturn(lastSoldOut);
 
         refundService.refundOne(order);
 
-        verify(batchStockRepository).reopenAndIncrementAvailable(lastSoldOutId, order.getQuantity());
-        verify(batchStockRepository, never()).incrementAvailable(any(), anyInt());
-        verify(valueOperations).set("batch:" + lastSoldOutId + ":price", "30.99");
-        verify(valueOperations).increment("batch:" + lastSoldOutId + ":available", order.getQuantity());
-        verify(valueOperations).set("ticketType:" + order.getTicketTypeId() + ":activeBatch", lastSoldOutId.toString());
+        verify(batchStockCreditService).reopenAndCredit(lastSoldOutId, order.getQuantity(), order.getId());
+        verify(batchStockCreditService, never()).creditActiveBatch(any(), anyInt(), any());
     }
 
     @Test
