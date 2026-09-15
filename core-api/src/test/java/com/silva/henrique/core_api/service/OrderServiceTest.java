@@ -1,7 +1,10 @@
 package com.silva.henrique.core_api.service;
 
 import com.silva.henrique.core_api.domain.batch.BatchRepository;
+import com.silva.henrique.core_api.domain.event.BrazilianState;
+import com.silva.henrique.core_api.domain.event.Event;
 import com.silva.henrique.core_api.domain.event.EventRepository;
+import com.silva.henrique.core_api.domain.order.Order;
 import com.silva.henrique.core_api.domain.order.OrderRepository;
 import com.silva.henrique.core_api.domain.tickettype.TicketTypeRepository;
 import com.silva.henrique.core_api.domain.user.UserRepository;
@@ -19,14 +22,22 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -108,5 +119,91 @@ class OrderServiceTest {
         orderService.listMine(buyerUserId, pageable);
 
         verify(orderRepository).findByBuyerUserIdAndStatusNotInOrderByCreatedAtDesc(buyerUserId, neverPaid, pageable);
+    }
+
+    private Order paidOrderOf(UUID buyerUserId, UUID eventId, Instant createdAt) {
+        Order order = new Order();
+        ReflectionTestUtils.setField(order, "id", UUID.randomUUID());
+        ReflectionTestUtils.setField(order, "buyerUserId", buyerUserId);
+        ReflectionTestUtils.setField(order, "eventId", eventId);
+        ReflectionTestUtils.setField(order, "status", "PAID");
+        ReflectionTestUtils.setField(order, "createdAt", createdAt);
+        return order;
+    }
+
+    private Event eventStartingAt(Instant startsAt) {
+        Event event = new Event(UUID.randomUUID(), "Show Teste", "<p>x</p>", BrazilianState.AL, "Maceió", "Rua X",
+                startsAt);
+        ReflectionTestUtils.setField(event, "id", UUID.randomUUID());
+        return event;
+    }
+
+    @Test
+    void requestRefund_ingressoJaValidadoNaPortaria_rejeitaComConflitoAntesDeCheckarPrazo() {
+        UUID buyerUserId = UUID.randomUUID();
+        Order order = paidOrderOf(buyerUserId, UUID.randomUUID(), Instant.now());
+        when(orderRepository.findById(order.getId())).thenReturn(Optional.of(order));
+        when(ticketService.hasUsedTicket(order.getId())).thenReturn(true);
+
+        assertThatThrownBy(() -> orderService.requestRefund(order.getId(), buyerUserId))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("validado");
+
+        verify(eventService, never()).findOrThrow(any());
+        verify(orderRefundProducer, never()).publish(any());
+    }
+
+    @Test
+    void requestRefund_dentroDoPrazoPadrao_publicaEstornoECancelaTickets() {
+        UUID buyerUserId = UUID.randomUUID();
+        Event event = eventStartingAt(Instant.now().plus(30, ChronoUnit.DAYS));
+        Order order = paidOrderOf(buyerUserId, event.getId(), Instant.now());
+        when(orderRepository.findById(order.getId())).thenReturn(Optional.of(order));
+        lenient().when(ticketService.hasUsedTicket(order.getId())).thenReturn(false);
+        when(eventService.findOrThrow(event.getId())).thenReturn(event);
+
+        orderService.requestRefund(order.getId(), buyerUserId);
+
+        verify(orderRefundProducer).publish(order.getId());
+        verify(ticketService).cancelForOrder(order.getId());
+    }
+
+    @Test
+    void requestRefund_cutoffCustomizadoMaisRestritivo_rejeitaMesmoDentroDos7DiasDaCompra() {
+        UUID buyerUserId = UUID.randomUUID();
+        // Evento em 5 dias, mas a produtora configurou cutoff de 240h (10 dias) — mais restritivo
+        // que o padrão de 48h, então o prazo já venceu mesmo a compra tendo sido feita agora.
+        Event event = eventStartingAt(Instant.now().plus(5, ChronoUnit.DAYS));
+        event.setRefundCutoffHours(240);
+        Order order = paidOrderOf(buyerUserId, event.getId(), Instant.now());
+        when(orderRepository.findById(order.getId())).thenReturn(Optional.of(order));
+        lenient().when(ticketService.hasUsedTicket(order.getId())).thenReturn(false);
+        when(eventService.findOrThrow(event.getId())).thenReturn(event);
+
+        assertThatThrownBy(() -> orderService.requestRefund(order.getId(), buyerUserId))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("Prazo");
+        verify(orderRefundProducer, never()).publish(any());
+    }
+
+    /**
+     * O piso legal de 7 dias (CDC, direito de arrependimento) nunca é substituído por um cutoff
+     * mais permissivo configurado pela produtora — evento longe, cutoff 0h, mas compra feita há 8
+     * dias já estourou o prazo de 7 dias mesmo assim.
+     */
+    @Test
+    void requestRefund_cutoffPermissivoMasCompraForaDosSeteDias_respeitaOPisoLegal() {
+        UUID buyerUserId = UUID.randomUUID();
+        Event event = eventStartingAt(Instant.now().plus(60, ChronoUnit.DAYS));
+        event.setRefundCutoffHours(0);
+        Order order = paidOrderOf(buyerUserId, event.getId(), Instant.now().minus(8, ChronoUnit.DAYS));
+        when(orderRepository.findById(order.getId())).thenReturn(Optional.of(order));
+        lenient().when(ticketService.hasUsedTicket(order.getId())).thenReturn(false);
+        when(eventService.findOrThrow(event.getId())).thenReturn(event);
+
+        assertThatThrownBy(() -> orderService.requestRefund(order.getId(), buyerUserId))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("Prazo");
+        verify(orderRefundProducer, never()).publish(any());
     }
 }

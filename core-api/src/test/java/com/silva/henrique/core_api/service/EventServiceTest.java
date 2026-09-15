@@ -75,7 +75,8 @@ class EventServiceTest {
     }
 
     private EventInput inputWithStartsAt(Instant startsAt) {
-        return new EventInput("Show Teste", "<p>x</p>", BrazilianState.AL, "Maceió", "Rua X", startsAt, AgeRating.SIXTEEN);
+        return new EventInput("Show Teste", "<p>x</p>", BrazilianState.AL, "Maceió", "Rua X", startsAt,
+                AgeRating.SIXTEEN, 48, true, null);
     }
 
     private Event eventOf(UUID companyId, Instant startsAt) {

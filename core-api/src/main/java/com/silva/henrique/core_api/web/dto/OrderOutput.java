@@ -22,5 +22,6 @@ public record OrderOutput(
         String paymentUrl,
         String buyerName,
         String buyerEmail,
-        Instant createdAt) {
+        Instant createdAt,
+        Integer refundCutoffHours) {
 }

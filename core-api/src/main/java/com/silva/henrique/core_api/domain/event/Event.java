@@ -64,6 +64,21 @@ public class Event {
     @Enumerated(EnumType.STRING)
     private AgeRating ageRating;
 
+    /**
+     * Configurável pela produtora (default 48 — preserva o comportamento hardcoded de antes). O
+     * prazo de estorno vira min(compra+7dias, startsAt-refundCutoffHours) em OrderService — o piso
+     * legal de 7 dias (CDC, compra fora de estabelecimento físico) nunca é substituído, só o lado
+     * "proximidade do evento" é ajustável pela produtora.
+     */
+    @Column(nullable = false)
+    private int refundCutoffHours = 48;
+
+    @Column(nullable = false)
+    private boolean holderNameChangeEnabled = true;
+
+    /** Nulo = sem limite extra além da regra já existente (só antes do check-in). */
+    private Integer holderNameChangeCutoffHours;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private EventStatus status = EventStatus.DRAFT;

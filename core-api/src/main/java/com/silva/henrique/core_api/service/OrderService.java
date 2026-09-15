@@ -112,13 +112,13 @@ public class OrderService {
                 row.getPlatformProfitSum(), row.getProducerPayoutSum());
     }
 
-    private record Names(Map<UUID, String> events, Map<UUID, String> ticketTypes, Map<UUID, String> batches) {
+    private record Names(Map<UUID, Event> events, Map<UUID, String> ticketTypes, Map<UUID, String> batches) {
     }
 
     private Names loadNames(List<Order> orders) {
-        Map<UUID, String> events = eventRepository
+        Map<UUID, Event> events = eventRepository
                 .findAllById(orders.stream().map(Order::getEventId).collect(Collectors.toSet())).stream()
-                .collect(Collectors.toMap(Event::getId, Event::getName));
+                .collect(Collectors.toMap(Event::getId, event -> event));
         Map<UUID, String> ticketTypes = ticketTypeRepository
                 .findAllById(orders.stream().map(Order::getTicketTypeId).collect(Collectors.toSet())).stream()
                 .collect(Collectors.toMap(TicketType::getId, TicketType::getName));
@@ -129,8 +129,12 @@ public class OrderService {
     }
 
     /**
-     * Estorno total, pedido pelo próprio comprador. Prazo: 7 dias da compra, ou até 48h antes do
-     * evento se ele acontecer em menos de 7 dias — o que vier primeiro. Fora do prazo, contato manual.
+     * Estorno total, pedido pelo próprio comprador. Prazo: 7 dias da compra, ou até
+     * refundCutoffHours (configurável por evento, default 48h) antes do evento — o que vier
+     * primeiro. O piso de 7 dias é o direito de arrependimento (CDC, compra fora de estabelecimento
+     * físico) e nunca é reduzido pela produtora — só o lado "proximidade do evento" é ajustável.
+     * Fora do prazo, contato manual. Bloqueado incondicionalmente se algum ingresso do pedido já foi
+     * validado na portaria — não é uma política configurável, é uma checagem de bom senso.
      */
     public void requestRefund(UUID orderId, UUID currentUserId) {
         Order order = orderRepository.findById(orderId)
@@ -142,10 +146,14 @@ public class OrderService {
         if (!"PAID".equals(order.getStatus())) {
             throw new ResponseStatusException(CONFLICT, "Só é possível estornar um pedido pago.");
         }
+        if (ticketService.hasUsedTicket(orderId)) {
+            throw new ResponseStatusException(CONFLICT,
+                    "Não é possível estornar: pelo menos um ingresso deste pedido já foi validado na portaria.");
+        }
 
         Event event = eventService.findOrThrow(order.getEventId());
         Instant purchaseDeadline = order.getCreatedAt().plus(7, ChronoUnit.DAYS);
-        Instant eventDeadline = event.getStartsAt().minus(48, ChronoUnit.HOURS);
+        Instant eventDeadline = event.getStartsAt().minus(event.getRefundCutoffHours(), ChronoUnit.HOURS);
         Instant deadline = eventDeadline.isBefore(purchaseDeadline) ? eventDeadline : purchaseDeadline;
 
         if (Instant.now().isAfter(deadline)) {
@@ -158,11 +166,13 @@ public class OrderService {
     }
 
     private OrderOutput toOutput(Order order, String buyerName, String buyerEmail, Names names) {
+        Event event = names.events().get(order.getEventId());
         return new OrderOutput(order.getId(), order.getSourceReservationId(), order.getEventId(),
-                names.events().get(order.getEventId()), order.getTicketTypeId(),
+                event != null ? event.getName() : null, order.getTicketTypeId(),
                 names.ticketTypes().get(order.getTicketTypeId()), order.getBatchId(),
                 names.batches().get(order.getBatchId()), order.getQuantity(), order.getUnitPrice(),
                 order.getSubtotalAmount(), order.getServiceFeeAmount(), order.getTotalAmount(), order.getStatus(),
-                order.getPaymentUrl(), buyerName, buyerEmail, order.getCreatedAt());
+                order.getPaymentUrl(), buyerName, buyerEmail, order.getCreatedAt(),
+                event != null ? event.getRefundCutoffHours() : null);
     }
 }

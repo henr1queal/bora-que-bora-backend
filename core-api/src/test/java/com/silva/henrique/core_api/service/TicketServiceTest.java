@@ -167,15 +167,50 @@ class TicketServiceTest {
     @Test
     void updateHolderName_donoDoIngressoAindaValido_atualizaComSucesso() {
         UUID buyerUserId = UUID.randomUUID();
-        Ticket ticket = new Ticket(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+        Event event = eventOf(UUID.randomUUID());
+        Ticket ticket = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
                 buyerUserId, 1, "abc123", "11144477735");
         ReflectionTestUtils.setField(ticket, "id", UUID.randomUUID());
         when(ticketRepository.findById(ticket.getId())).thenReturn(Optional.of(ticket));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
 
         TicketOutput output = ticketService.updateHolderName(ticket.getId(), buyerUserId, "Novo Titular");
 
         assertThat(output.holderName()).isEqualTo("Novo Titular");
         assertThat(ticket.getHolderName()).isEqualTo("Novo Titular");
+    }
+
+    @Test
+    void updateHolderName_produtoraDesativouTrocaDeTitular_rejeitaComConflito() {
+        UUID buyerUserId = UUID.randomUUID();
+        Event event = eventOf(UUID.randomUUID());
+        event.setHolderNameChangeEnabled(false);
+        Ticket ticket = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
+                buyerUserId, 1, "abc123", "11144477735");
+        ReflectionTestUtils.setField(ticket, "id", UUID.randomUUID());
+        when(ticketRepository.findById(ticket.getId())).thenReturn(Optional.of(ticket));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        assertThatThrownBy(() -> ticketService.updateHolderName(ticket.getId(), buyerUserId, "X Y"))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("não permite");
+    }
+
+    @Test
+    void updateHolderName_dentroDoPrazoDoEventoMasForaDoCutoffCustomizado_rejeitaComConflito() {
+        UUID buyerUserId = UUID.randomUUID();
+        Event event = eventOf(UUID.randomUUID());
+        ReflectionTestUtils.setField(event, "startsAt", Instant.now().plus(2, java.time.temporal.ChronoUnit.HOURS));
+        event.setHolderNameChangeCutoffHours(24);
+        Ticket ticket = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
+                buyerUserId, 1, "abc123", "11144477735");
+        ReflectionTestUtils.setField(ticket, "id", UUID.randomUUID());
+        when(ticketRepository.findById(ticket.getId())).thenReturn(Optional.of(ticket));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        assertThatThrownBy(() -> ticketService.updateHolderName(ticket.getId(), buyerUserId, "X Y"))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("Prazo");
     }
 
     @Test

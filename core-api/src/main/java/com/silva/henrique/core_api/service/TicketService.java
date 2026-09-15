@@ -28,9 +28,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -130,6 +132,11 @@ public class TicketService {
         ticketRepository.cancelAllByOrderId(orderId);
     }
 
+    /** Se algum ingresso do pedido já foi validado na portaria — usado por OrderService pra barrar estorno. */
+    public boolean hasUsedTicket(UUID orderId) {
+        return ticketRepository.existsByOrderIdAndStatus(orderId, TicketStatus.USED);
+    }
+
     @Transactional
     public void cancelForEvent(UUID eventId) {
         ticketRepository.cancelAllByEventId(eventId);
@@ -157,6 +164,18 @@ public class TicketService {
         if (ticket.getStatus() != TicketStatus.VALID) {
             throw new ResponseStatusException(CONFLICT, "Só é possível alterar o titular antes do check-in.");
         }
+
+        Event event = eventRepository.findById(ticket.getEventId())
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Evento não encontrado."));
+        if (!event.isHolderNameChangeEnabled()) {
+            throw new ResponseStatusException(CONFLICT, "A produtora deste evento não permite trocar o titular do ingresso.");
+        }
+        Integer cutoffHours = event.getHolderNameChangeCutoffHours();
+        if (cutoffHours != null && Instant.now().isAfter(event.getStartsAt().minus(cutoffHours, ChronoUnit.HOURS))) {
+            throw new ResponseStatusException(CONFLICT,
+                    "Prazo para trocar o titular expirou (até " + cutoffHours + "h antes do evento).");
+        }
+
         ticket.setHolderName(holderName);
         return toOutput(ticket);
     }

@@ -21,5 +21,8 @@ public record EventOutput(
         EventStatus status,
         String rejectionReason,
         boolean gatesOpen,
-        AgeRating ageRating) {
+        AgeRating ageRating,
+        int refundCutoffHours,
+        boolean holderNameChangeEnabled,
+        Integer holderNameChangeCutoffHours) {
 }
