@@ -150,16 +150,20 @@ public class TicketPdfService {
         return rows;
     }
 
+    /**
+     * Só é chamado com documento de PRODUTORA (nunca de comprador) — desde que CNPJ passou a ser
+     * obrigatório pra empresa (ver CompanyInput.OnCreate), sempre formata como CNPJ. "." no lugar de
+     * "\d" no regex de propósito, pra aceitar letras nas 12 primeiras posições do novo formato
+     * alfanumérico. Documento de empresa antiga fora do formato (nula/CPF, de antes dessa exigência)
+     * cai no fallback de mostrar cru, sem quebrar.
+     */
     private static String formatDocument(String document) {
         if (document == null || document.isBlank()) {
             return null;
         }
-        String digits = document.replaceAll("[^0-9]", "");
-        if (digits.length() == 14) {
-            return digits.replaceFirst("(\\d{2})(\\d{3})(\\d{3})(\\d{4})(\\d{2})", "$1.$2.$3/$4-$5");
-        }
-        if (digits.length() == 11) {
-            return digits.replaceFirst("(\\d{3})(\\d{3})(\\d{3})(\\d{2})", "$1.$2.$3-$4");
+        String normalized = document.replaceAll("[.\\-/\\s]", "").toUpperCase();
+        if (normalized.length() == 14) {
+            return normalized.replaceFirst("(.{2})(.{3})(.{3})(.{4})(.{2})", "$1.$2.$3/$4-$5");
         }
         return document;
     }

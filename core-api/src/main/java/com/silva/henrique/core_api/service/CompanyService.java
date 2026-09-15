@@ -77,11 +77,16 @@ public class CompanyService {
         }
     }
 
+    /**
+     * Só remove pontuação — preservar letras é essencial pro novo CNPJ alfanumérico (a versão
+     * antiga daqui fazia replaceAll("[^0-9]", ""), que apagava qualquer letra e corromperia esse
+     * formato). Uppercase pra normalizar caixa antes de comparar unicidade.
+     */
     private static String normalizeDocument(String document) {
         if (document == null || document.isBlank()) {
             return null;
         }
-        return document.replaceAll("[^0-9]", "");
+        return document.replaceAll("[.\\-/\\s]", "").toUpperCase();
     }
 
     private void requireDocumentAvailable(String document, UUID currentCompanyId) {

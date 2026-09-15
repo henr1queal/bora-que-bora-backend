@@ -8,6 +8,7 @@ import com.silva.henrique.core_api.web.dto.PaymentAccountInput;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -29,7 +30,7 @@ public class CompanyController {
     }
 
     @PostMapping
-    public ResponseEntity<CompanyOutput> create(@Valid @RequestBody CompanyInput input) {
+    public ResponseEntity<CompanyOutput> create(@Validated(CompanyInput.OnCreate.class) @RequestBody CompanyInput input) {
         return ResponseEntity.status(HttpStatus.CREATED).body(companyService.create(CurrentUser.id(), input));
     }
 
