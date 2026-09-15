@@ -165,6 +165,45 @@ class TicketServiceTest {
     }
 
     @Test
+    void updateHolderName_donoDoIngressoAindaValido_atualizaComSucesso() {
+        UUID buyerUserId = UUID.randomUUID();
+        Ticket ticket = new Ticket(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                buyerUserId, 1, "abc123", "11144477735");
+        ReflectionTestUtils.setField(ticket, "id", UUID.randomUUID());
+        when(ticketRepository.findById(ticket.getId())).thenReturn(Optional.of(ticket));
+
+        TicketOutput output = ticketService.updateHolderName(ticket.getId(), buyerUserId, "Novo Titular");
+
+        assertThat(output.holderName()).isEqualTo("Novo Titular");
+        assertThat(ticket.getHolderName()).isEqualTo("Novo Titular");
+    }
+
+    @Test
+    void updateHolderName_naoDono_negaAcesso() {
+        Ticket ticket = new Ticket(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), 1, "abc123", "11144477735");
+        ReflectionTestUtils.setField(ticket, "id", UUID.randomUUID());
+        when(ticketRepository.findById(ticket.getId())).thenReturn(Optional.of(ticket));
+
+        assertThatThrownBy(() -> ticketService.updateHolderName(ticket.getId(), UUID.randomUUID(), "X"))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void updateHolderName_ingressoJaUsado_rejeitaComConflito() {
+        UUID buyerUserId = UUID.randomUUID();
+        Ticket ticket = new Ticket(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                buyerUserId, 1, "abc123", "11144477735");
+        ReflectionTestUtils.setField(ticket, "id", UUID.randomUUID());
+        ticket.setStatus(com.silva.henrique.core_api.domain.ticket.TicketStatus.USED);
+        when(ticketRepository.findById(ticket.getId())).thenReturn(Optional.of(ticket));
+
+        assertThatThrownBy(() -> ticketService.updateHolderName(ticket.getId(), buyerUserId, "X"))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("check-in");
+    }
+
+    @Test
     void checkin_donoDaEmpresa_validaComSucesso() {
         UUID ownerId = UUID.randomUUID();
         UUID companyId = UUID.randomUUID();

@@ -143,6 +143,24 @@ public class TicketService {
         return tickets.stream().map(this::toOutput).toList();
     }
 
+    /**
+     * Alterar titularidade depois da compra — só o próprio comprador, e só antes do check-in (ingresso
+     * já USED representa quem de fato entrou no evento; renomear depois seria reescrever histórico).
+     */
+    @Transactional
+    public TicketOutput updateHolderName(UUID ticketId, UUID currentUserId, String holderName) {
+        Ticket ticket = ticketRepository.findById(ticketId)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Ingresso não encontrado."));
+        if (!ticket.getBuyerUserId().equals(currentUserId)) {
+            throw new AccessDeniedException("Você não é o dono deste ingresso.");
+        }
+        if (ticket.getStatus() != TicketStatus.VALID) {
+            throw new ResponseStatusException(CONFLICT, "Só é possível alterar o titular antes do check-in.");
+        }
+        ticket.setHolderName(holderName);
+        return toOutput(ticket);
+    }
+
     public byte[] getPdf(UUID ticketId, UUID currentUserId) {
         Ticket ticket = ticketRepository.findById(ticketId)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Ingresso não encontrado."));
