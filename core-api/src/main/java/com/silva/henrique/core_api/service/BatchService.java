@@ -12,15 +12,19 @@ import com.silva.henrique.core_api.web.dto.BatchInput;
 import com.silva.henrique.core_api.web.dto.BatchOutput;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
@@ -34,15 +38,43 @@ public class BatchService {
     private final TicketTypeRepository ticketTypeRepository;
     private final EventService eventService;
     private final BatchRedisPublisher batchRedisPublisher;
+    private final BigDecimal serviceFeePercentage;
+    private final BigDecimal asaasFixedFee;
+    private final BigDecimal minCheckoutTotal;
 
     public BatchService(BatchRepository batchRepository, TicketTypeService ticketTypeService,
                          TicketTypeRepository ticketTypeRepository, EventService eventService,
-                         BatchRedisPublisher batchRedisPublisher) {
+                         BatchRedisPublisher batchRedisPublisher,
+                         @Value("${pricing.service-fee-percentage}") BigDecimal serviceFeePercentage,
+                         @Value("${pricing.asaas-fixed-fee}") BigDecimal asaasFixedFee,
+                         @Value("${pricing.min-checkout-total}") BigDecimal minCheckoutTotal) {
         this.batchRepository = batchRepository;
         this.ticketTypeService = ticketTypeService;
         this.ticketTypeRepository = ticketTypeRepository;
         this.eventService = eventService;
         this.batchRedisPublisher = batchRedisPublisher;
+        this.serviceFeePercentage = serviceFeePercentage;
+        this.asaasFixedFee = asaasFixedFee;
+        this.minCheckoutTotal = minCheckoutTotal;
+    }
+
+    /**
+     * Sem isso, um preço baixo passa na criação do lote mas todo checkout falha na Asaas (confirmado
+     * ao vivo: R$1,10/unidade rejeitado por ferir as duas regras abaixo simultaneamente). Calculado
+     * sempre pro pior caso (quantidade=1), que é sempre o mais restritivo já que as duas grandezas
+     * escalam proporcionalmente com a quantidade.
+     */
+    private void requireViablePrice(BigDecimal unitPrice) {
+        BigDecimal serviceFee = unitPrice.multiply(serviceFeePercentage)
+                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        BigDecimal total = unitPrice.add(serviceFee);
+        if (total.compareTo(minCheckoutTotal) < 0 || serviceFee.compareTo(asaasFixedFee) <= 0) {
+            throw new ResponseStatusException(BAD_REQUEST,
+                    "Preço abaixo do mínimo viável — com a taxa de serviço atual, uma unidade desse "
+                            + "ingresso geraria uma cobrança que o gateway de pagamento recusa (mínimo de "
+                            + minCheckoutTotal + " no total, e a taxa de serviço precisa superar "
+                            + asaasFixedFee + "). Aumente o preço do lote.");
+        }
     }
 
     @Transactional
@@ -50,6 +82,7 @@ public class BatchService {
         TicketType ticketType = ticketTypeService.findOrThrow(ticketTypeId);
         Event event = ticketTypeService.requireOwner(ticketType, currentUserCompanyId);
         eventService.requireDraft(event);
+        requireViablePrice(input.price());
 
         boolean sequenceTaken = batchRepository.findByTicketTypeIdOrderBySequenceAsc(ticketTypeId).stream()
                 .anyMatch(b -> b.getSequence() == input.sequence());
@@ -100,6 +133,7 @@ public class BatchService {
         TicketType ticketType = ticketTypeService.findOrThrow(batch.getTicketTypeId());
         Event event = ticketTypeService.requireOwner(ticketType, currentUserCompanyId);
         eventService.requireDraft(event);
+        requireViablePrice(input.price());
 
         if (batch.getStatus() != BatchStatus.SCHEDULED) {
             throw new ResponseStatusException(CONFLICT, "Só é possível editar um lote antes dele ser ativado.");
