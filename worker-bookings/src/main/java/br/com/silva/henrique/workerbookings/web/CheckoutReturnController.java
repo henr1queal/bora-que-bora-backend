@@ -21,13 +21,22 @@ public class CheckoutReturnController {
     public CheckoutReturnController(@Value("${app.frontend-origin}") String frontendOrigin) {
         // FRONTEND_ORIGIN pode vir com várias origens separadas por vírgula (pro CORS do core-api
         // aceitar "com/sem www", por exemplo) — aqui só faz sentido UMA URL de destino, a primeira.
-        this.frontendOrigin = frontendOrigin.split(",")[0].strip();
+        // Tira barra(s) final(is) antes de concatenar — sem isso, um FRONTEND_ORIGIN terminado em
+        // "/" (erro comum de configuração) virava "https://site.com//pedidos", barra dupla, que
+        // muitos roteadores tratam como um path diferente e devolvem 404.
+        this.frontendOrigin = frontendOrigin.split(",")[0].strip().replaceAll("/+$", "");
     }
 
+    /**
+     * A Asaas nunca manda de volta nenhum ID de pedido/pagamento (callback fixa por ambiente, sem
+     * placeholder) — não tem como levar o comprador direto pro pedido específico. "Meus pedidos" já
+     * busca do backend, sempre correto independente de aba/sessão, e mostra TODOS os pedidos (útil
+     * sobretudo quando o comprador fez mais de um pagamento na mesma sessão de compra).
+     */
     @GetMapping("/checkout-return")
     public ResponseEntity<Void> checkoutReturn() {
         return ResponseEntity.status(HttpStatus.FOUND)
-                .location(URI.create(frontendOrigin + "/pedidos/retorno"))
+                .location(URI.create(frontendOrigin + "/pedidos"))
                 .build();
     }
 }
