@@ -20,6 +20,11 @@ class CheckoutRequestDTOTest {
                 "82999999999", "Rua X", "100", "57000000", "Centro", holderNames, null, null);
     }
 
+    private CheckoutRequestDTO withBuyerName(String buyerName) {
+        return new CheckoutRequestDTO("res-1", buyerName, "comprador@teste.com", "11144477735",
+                "82999999999", "Rua X", "100", "57000000", "Centro", List.of("Ana Silva"), null, null);
+    }
+
     @Test
     void nomesComPeloMenosDuasPalavrasCadaUm_passa() {
         Set<ConstraintViolation<CheckoutRequestDTO>> violations =
@@ -32,6 +37,21 @@ class CheckoutRequestDTOTest {
     void nomeUnicoEmQualquerPosicaoDaLista_naoPassa() {
         Set<ConstraintViolation<CheckoutRequestDTO>> violations =
                 validator.validate(withHolderNames(List.of("Ana Silva", "Joao")));
+
+        assertThat(violations).isNotEmpty();
+    }
+
+    /** Mesma regra do titular vale pro comprador — a Asaas já rejeitou nome único num teste real em produção. */
+    @Test
+    void buyerNameComNomeESobrenome_passa() {
+        Set<ConstraintViolation<CheckoutRequestDTO>> violations = validator.validate(withBuyerName("Maria Souza"));
+
+        assertThat(violations).isEmpty();
+    }
+
+    @Test
+    void buyerNameUnico_naoPassa() {
+        Set<ConstraintViolation<CheckoutRequestDTO>> violations = validator.validate(withBuyerName("Maria"));
 
         assertThat(violations).isNotEmpty();
     }

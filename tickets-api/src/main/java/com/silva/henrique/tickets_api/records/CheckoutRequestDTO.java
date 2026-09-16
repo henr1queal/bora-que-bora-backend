@@ -8,7 +8,9 @@ import java.util.List;
 
 public record CheckoutRequestDTO(
         @NotBlank(message = "reservationId cannot be empty.") String reservationId,
-        @NotBlank(message = "buyerName cannot be empty.") String buyerName,
+        @NotBlank(message = "buyerName cannot be empty.")
+        @Pattern(regexp = "^\\S+(\\s+\\S+)+$", message = "Informe nome e sobrenome do comprador.")
+        String buyerName,
         @NotBlank(message = "buyerEmail cannot be empty.") String buyerEmail,
         @NotBlank(message = "buyerCpfCnpj cannot be empty.") String buyerCpfCnpj,
         @NotBlank(message = "buyerPhone cannot be empty.") String buyerPhone,
