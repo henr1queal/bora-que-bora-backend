@@ -12,5 +12,6 @@ public record TicketLookupOutput(
         TicketStatus status,
         Instant usedAt,
         int sequenceInOrder,
-        int totalInOrder) {
+        int totalInOrder,
+        Instant transferredAt) {
 }

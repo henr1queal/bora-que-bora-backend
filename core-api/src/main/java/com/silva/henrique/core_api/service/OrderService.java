@@ -150,6 +150,10 @@ public class OrderService {
             throw new ResponseStatusException(CONFLICT,
                     "Não é possível estornar: pelo menos um ingresso deste pedido já foi validado na portaria.");
         }
+        if (ticketService.hasTransferredTicket(orderId)) {
+            throw new ResponseStatusException(CONFLICT,
+                    "Não é possível estornar: pelo menos um ingresso deste pedido foi transferido para outra conta.");
+        }
 
         Event event = eventService.findOrThrow(order.getEventId());
         Instant purchaseDeadline = order.getCreatedAt().plus(7, ChronoUnit.DAYS);
@@ -173,6 +177,6 @@ public class OrderService {
                 names.batches().get(order.getBatchId()), order.getQuantity(), order.getUnitPrice(),
                 order.getSubtotalAmount(), order.getServiceFeeAmount(), order.getTotalAmount(), order.getStatus(),
                 order.getPaymentUrl(), buyerName, buyerEmail, order.getCreatedAt(),
-                event != null ? event.getRefundCutoffHours() : null);
+                event != null ? event.getRefundCutoffHours() : null, order.getCouponCode(), order.getDiscountAmount());
     }
 }

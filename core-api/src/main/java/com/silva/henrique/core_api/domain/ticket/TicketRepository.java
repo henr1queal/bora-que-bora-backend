@@ -15,6 +15,9 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID> {
 
     List<Ticket> findByEventIdOrderByCreatedAtAsc(UUID eventId);
 
+    /** Ingressos recebidos por transferência de outra conta (holderUserId setado só depois de aceita). */
+    List<Ticket> findByHolderUserIdOrderByCreatedAtDesc(UUID holderUserId);
+
     Optional<Ticket> findByCode(String code);
 
     boolean existsByOrderId(UUID orderId);

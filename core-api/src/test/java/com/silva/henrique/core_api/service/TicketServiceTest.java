@@ -166,80 +166,6 @@ class TicketServiceTest {
     }
 
     @Test
-    void updateHolderName_donoDoIngressoAindaValido_atualizaComSucesso() {
-        UUID buyerUserId = UUID.randomUUID();
-        Event event = eventOf(UUID.randomUUID());
-        Ticket ticket = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
-                buyerUserId, 1, "abc123", "11144477735");
-        ReflectionTestUtils.setField(ticket, "id", UUID.randomUUID());
-        when(ticketRepository.findById(ticket.getId())).thenReturn(Optional.of(ticket));
-        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
-
-        TicketOutput output = ticketService.updateHolderName(ticket.getId(), buyerUserId, "Novo Titular");
-
-        assertThat(output.holderName()).isEqualTo("Novo Titular");
-        assertThat(ticket.getHolderName()).isEqualTo("Novo Titular");
-    }
-
-    @Test
-    void updateHolderName_produtoraDesativouTrocaDeTitular_rejeitaComConflito() {
-        UUID buyerUserId = UUID.randomUUID();
-        Event event = eventOf(UUID.randomUUID());
-        event.setHolderNameChangeEnabled(false);
-        Ticket ticket = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
-                buyerUserId, 1, "abc123", "11144477735");
-        ReflectionTestUtils.setField(ticket, "id", UUID.randomUUID());
-        when(ticketRepository.findById(ticket.getId())).thenReturn(Optional.of(ticket));
-        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
-
-        assertThatThrownBy(() -> ticketService.updateHolderName(ticket.getId(), buyerUserId, "X Y"))
-                .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("não permite");
-    }
-
-    @Test
-    void updateHolderName_dentroDoPrazoDoEventoMasForaDoCutoffCustomizado_rejeitaComConflito() {
-        UUID buyerUserId = UUID.randomUUID();
-        Event event = eventOf(UUID.randomUUID());
-        ReflectionTestUtils.setField(event, "startsAt", Instant.now().plus(2, java.time.temporal.ChronoUnit.HOURS));
-        event.setHolderNameChangeCutoffHours(24);
-        Ticket ticket = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
-                buyerUserId, 1, "abc123", "11144477735");
-        ReflectionTestUtils.setField(ticket, "id", UUID.randomUUID());
-        when(ticketRepository.findById(ticket.getId())).thenReturn(Optional.of(ticket));
-        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
-
-        assertThatThrownBy(() -> ticketService.updateHolderName(ticket.getId(), buyerUserId, "X Y"))
-                .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("Prazo");
-    }
-
-    @Test
-    void updateHolderName_naoDono_negaAcesso() {
-        Ticket ticket = new Ticket(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-                UUID.randomUUID(), 1, "abc123", "11144477735");
-        ReflectionTestUtils.setField(ticket, "id", UUID.randomUUID());
-        when(ticketRepository.findById(ticket.getId())).thenReturn(Optional.of(ticket));
-
-        assertThatThrownBy(() -> ticketService.updateHolderName(ticket.getId(), UUID.randomUUID(), "X"))
-                .isInstanceOf(AccessDeniedException.class);
-    }
-
-    @Test
-    void updateHolderName_ingressoJaUsado_rejeitaComConflito() {
-        UUID buyerUserId = UUID.randomUUID();
-        Ticket ticket = new Ticket(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-                buyerUserId, 1, "abc123", "11144477735");
-        ReflectionTestUtils.setField(ticket, "id", UUID.randomUUID());
-        ticket.setStatus(com.silva.henrique.core_api.domain.ticket.TicketStatus.USED);
-        when(ticketRepository.findById(ticket.getId())).thenReturn(Optional.of(ticket));
-
-        assertThatThrownBy(() -> ticketService.updateHolderName(ticket.getId(), buyerUserId, "X"))
-                .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("check-in");
-    }
-
-    @Test
     void lookupByCode_donoDaEmpresa_devolveDadosSemValidar() {
         UUID ownerId = UUID.randomUUID();
         UUID companyId = UUID.randomUUID();
@@ -261,8 +187,10 @@ class TicketServiceTest {
                 .thenReturn(Optional.of(new Company(ownerId, "X", null, "a@a.com", "1")));
         when(ticketTypeRepository.findById(ticket.getTicketTypeId())).thenReturn(Optional.of(ticketType));
         when(userRepository.findById(buyerUserId)).thenReturn(Optional.of(buyer));
+        Ticket otherSequence = new Ticket(ticket.getOrderId(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
+                buyerUserId, 1, "abc999", "11144477735");
         when(ticketRepository.findByOrderIdOrderBySequenceInOrder(ticket.getOrderId()))
-                .thenReturn(List.of(ticket, ticket));
+                .thenReturn(List.of(otherSequence, ticket));
 
         var lookup = ticketService.lookupByCode("abc123", ownerId);
 
@@ -502,6 +430,49 @@ class TicketServiceTest {
 
         var all = ticketService.listForDoorControl(event.getId(), ownerId, null);
         assertThat(all).hasSize(2);
+    }
+
+    @Test
+    void listCheckinHistory_soIncluiUsadosEResolveQuemValidou() {
+        UUID ownerId = UUID.randomUUID();
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId);
+
+        UUID buyer1Id = UUID.randomUUID();
+        UUID buyer2Id = UUID.randomUUID();
+        UUID validatorId = UUID.randomUUID();
+
+        Ticket used = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(), buyer1Id,
+                1, "code1", "11144477735", "Titular Um");
+        used.setStatus(TicketStatus.USED);
+        used.setUsedAt(Instant.now());
+        used.setUsedByUserId(validatorId);
+
+        Ticket stillValid = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(),
+                buyer2Id, 1, "code2", "22233344455");
+
+        User buyer1 = new User("Ana Compradora", "ana@teste.com", "hash");
+        ReflectionTestUtils.setField(buyer1, "id", buyer1Id);
+        User validator = new User("Bia Portaria", "bia@teste.com", "hash");
+        ReflectionTestUtils.setField(validator, "id", validatorId);
+
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(new Company(ownerId, "X", null, "a@a.com", "1")));
+        when(ticketRepository.findByEventIdOrderByCreatedAtAsc(event.getId())).thenReturn(List.of(used, stillValid));
+        when(userRepository.findAllById(any())).thenReturn(List.of(buyer1, validator));
+
+        var history = ticketService.listCheckinHistory(event.getId(), ownerId, null);
+
+        assertThat(history).hasSize(1);
+        assertThat(history.get(0).holderName()).isEqualTo("Titular Um");
+        assertThat(history.get(0).buyerName()).isEqualTo("Ana Compradora");
+        assertThat(history.get(0).validatedByName()).isEqualTo("Bia Portaria");
+
+        var filtered = ticketService.listCheckinHistory(event.getId(), ownerId, "titular um");
+        assertThat(filtered).hasSize(1);
+
+        var noMatch = ticketService.listCheckinHistory(event.getId(), ownerId, "ninguem");
+        assertThat(noMatch).isEmpty();
     }
 
     @Test

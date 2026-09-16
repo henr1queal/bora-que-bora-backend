@@ -13,5 +13,6 @@ public record TicketOutput(
         String code,
         String holderName,
         TicketStatus status,
-        Instant usedAt) {
+        Instant usedAt,
+        Instant transferredAt) {
 }

@@ -48,6 +48,11 @@ public class SecurityConfig {
                         // de dono/equipe roda depois, na service layer).
                         .requestMatchers(HttpMethod.GET, "/events", "/events/*", "/events/*/ticket-types",
                                 "/companies/*", "/ticket-types/*/batches").permitAll()
+                        // Mesmo modelo de confiança do link de redefinição de senha (/auth/reset-password,
+                        // acima): posse do token (UUID imprevisível, só chega por e-mail) autoriza a
+                        // leitura — a página de aceite de transferência precisa decidir "Entrar"/"Criar
+                        // conta" antes de exigir sessão nenhuma.
+                        .requestMatchers(HttpMethod.GET, "/ticket-transfers/*").permitAll()
                         .anyRequest().authenticated())
                 // Sem isso, o default do Spring Security pra "não autenticado" aqui é 403, não 401 —
                 // o front só tenta renovar o token automaticamente em 401 (browser-http.ts), então o

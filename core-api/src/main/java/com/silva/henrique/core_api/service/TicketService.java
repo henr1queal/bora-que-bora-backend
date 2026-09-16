@@ -21,6 +21,7 @@ import com.silva.henrique.core_api.ticket.TicketPdfData;
 import com.silva.henrique.core_api.ticket.TicketPdfService;
 import com.silva.henrique.core_api.web.dto.DoorControlTicketOutput;
 import com.silva.henrique.core_api.web.dto.MyDoorControlEventOutput;
+import com.silva.henrique.core_api.web.dto.TicketCheckinHistoryOutput;
 import com.silva.henrique.core_api.web.dto.TicketLookupOutput;
 import com.silva.henrique.core_api.web.dto.TicketOutput;
 import org.springframework.beans.factory.annotation.Value;
@@ -29,17 +30,19 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.springframework.http.HttpStatus.CONFLICT;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
@@ -116,10 +119,11 @@ public class TicketService {
 
         TicketType ticketType = ticketTypeRepository.findById(ticket.getTicketTypeId()).orElse(null);
         User buyer = userRepository.findById(ticket.getBuyerUserId()).orElse(null);
-        int totalInOrder = ticketRepository.findByOrderIdOrderBySequenceInOrder(ticket.getOrderId()).size();
+        int totalInOrder = countDistinctSequencesInOrder(ticket.getOrderId());
 
-        String holderName = ticket.getHolderName() != null && !ticket.getHolderName().isBlank()
-                ? ticket.getHolderName() : (buyer != null ? buyer.getName() : null);
+        String effectiveHolderName = effectiveHolderName(ticket);
+        String holderName = effectiveHolderName != null && !effectiveHolderName.isBlank()
+                ? effectiveHolderName : (buyer != null ? buyer.getName() : null);
 
         return new TicketLookupOutput(
                 holderName,
@@ -128,7 +132,8 @@ public class TicketService {
                 ticket.getStatus(),
                 ticket.getUsedAt(),
                 ticket.getSequenceInOrder(),
-                totalInOrder);
+                totalInOrder,
+                ticket.getTransferredAt());
     }
 
     /**
@@ -155,8 +160,26 @@ public class TicketService {
             if (current.getStatus() == TicketStatus.USED) {
                 throw new ResponseStatusException(CONFLICT, "Ingresso já foi utilizado.");
             }
+            if (current.getStatus() == TicketStatus.TRANSFERRED) {
+                throw new ResponseStatusException(CONFLICT, transferredMessage(current));
+            }
             throw new ResponseStatusException(CONFLICT, "Ingresso cancelado — não é válido pra entrada.");
         }
+    }
+
+    /** QR antigo pós-transferência nunca mais entra — a portaria vê pra quem e quando foi transferido. */
+    private String transferredMessage(Ticket ticket) {
+        String newHolderName = effectiveHolderName(ticket);
+        String when = ticket.getTransferredAt() != null ? DATE_TIME_FORMATTER.format(ticket.getTransferredAt()) : null;
+        StringBuilder message = new StringBuilder("Este ingresso foi transferido");
+        if (when != null) {
+            message.append(" em ").append(when);
+        }
+        if (newHolderName != null && !newHolderName.isBlank()) {
+            message.append(" para ").append(newHolderName);
+        }
+        message.append(" — peça o novo QR code pra validar a entrada.");
+        return message.toString();
     }
 
     @Transactional
@@ -169,53 +192,53 @@ public class TicketService {
         return ticketRepository.existsByOrderIdAndStatus(orderId, TicketStatus.USED);
     }
 
+    /**
+     * Se algum ingresso do pedido já foi transferido pra outra conta — usado por OrderService pra
+     * barrar estorno. Sem isso, o comprador original poderia transferir o ingresso e, em seguida,
+     * pedir estorno do mesmo pedido, cancelando o ingresso de quem recebeu sem que soubesse.
+     */
+    public boolean hasTransferredTicket(UUID orderId) {
+        return ticketRepository.existsByOrderIdAndStatus(orderId, TicketStatus.TRANSFERRED);
+    }
+
     @Transactional
     public void cancelForEvent(UUID eventId) {
         ticketRepository.cancelAllByEventId(eventId);
     }
 
+    /**
+     * "Meus pedidos" do comprador — nunca mostra o clone de uma transferência aceita (esse ticket
+     * agora pertence à conta de quem recebeu; ver listReceivedByHolder). O ticket original continua
+     * aparecendo aqui, só que com status TRANSFERRED e o nome do novo titular, por transparência.
+     */
     public List<TicketOutput> listForOrder(UUID orderId, UUID currentUserId) {
         List<Ticket> tickets = ticketRepository.findByOrderIdOrderBySequenceInOrder(orderId);
         if (!tickets.isEmpty() && !tickets.get(0).getBuyerUserId().equals(currentUserId)) {
             throw new AccessDeniedException("Você não é o comprador deste pedido.");
         }
-        return tickets.stream().map(this::toOutput).toList();
+        Set<UUID> cloneIds = tickets.stream()
+                .map(Ticket::getSupersededByTicketId)
+                .filter(id -> id != null)
+                .collect(Collectors.toSet());
+        return tickets.stream()
+                .filter(t -> !cloneIds.contains(t.getId()))
+                .map(this::toOutput)
+                .toList();
     }
 
-    /**
-     * Alterar titularidade depois da compra — só o próprio comprador, e só antes do check-in (ingresso
-     * já USED representa quem de fato entrou no evento; renomear depois seria reescrever histórico).
-     */
-    @Transactional
-    public TicketOutput updateHolderName(UUID ticketId, UUID currentUserId, String holderName) {
-        Ticket ticket = ticketRepository.findById(ticketId)
-                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Ingresso não encontrado."));
-        if (!ticket.getBuyerUserId().equals(currentUserId)) {
-            throw new AccessDeniedException("Você não é o dono deste ingresso.");
-        }
-        if (ticket.getStatus() != TicketStatus.VALID) {
-            throw new ResponseStatusException(CONFLICT, "Só é possível alterar o titular antes do check-in.");
-        }
-
-        Event event = eventRepository.findById(ticket.getEventId())
-                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Evento não encontrado."));
-        if (!event.isHolderNameChangeEnabled()) {
-            throw new ResponseStatusException(CONFLICT, "A produtora deste evento não permite trocar o titular do ingresso.");
-        }
-        Integer cutoffHours = event.getHolderNameChangeCutoffHours();
-        if (cutoffHours != null && Instant.now().isAfter(event.getStartsAt().minus(cutoffHours, ChronoUnit.HOURS))) {
-            throw new ResponseStatusException(CONFLICT,
-                    "Prazo para trocar o titular expirou (até " + cutoffHours + "h antes do evento).");
-        }
-
-        ticket.setHolderName(holderName);
-        return toOutput(ticket);
+    /** Ingressos recebidos por transferência de outra conta — não pertencem a nenhum pedido do usuário logado. */
+    public List<TicketOutput> listReceivedByHolder(UUID currentUserId) {
+        return ticketRepository.findByHolderUserIdOrderByCreatedAtDesc(currentUserId).stream()
+                .map(this::toOutput)
+                .toList();
     }
 
     public byte[] getPdf(UUID ticketId, UUID currentUserId) {
         Ticket ticket = ticketRepository.findById(ticketId)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Ingresso não encontrado."));
-        if (!ticket.getBuyerUserId().equals(currentUserId)) {
+        boolean isBuyer = ticket.getBuyerUserId().equals(currentUserId);
+        boolean isHolder = ticket.getHolderUserId() != null && ticket.getHolderUserId().equals(currentUserId);
+        if (!isBuyer && !isHolder) {
             throw new AccessDeniedException("Você não é o dono deste ingresso.");
         }
 
@@ -226,7 +249,7 @@ public class TicketService {
         User buyer = userRepository.findById(ticket.getBuyerUserId())
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Comprador não encontrado."));
         Company company = companyRepository.findById(event.getCompanyId()).orElse(null);
-        int totalInOrder = ticketRepository.findByOrderIdOrderBySequenceInOrder(ticket.getOrderId()).size();
+        int totalInOrder = countDistinctSequencesInOrder(ticket.getOrderId());
 
         String location = (event.getStreet() != null && !event.getStreet().isBlank() ? event.getStreet() + " — " : "")
                 + event.getCity() + "/" + event.getState();
@@ -286,6 +309,50 @@ public class TicketService {
                 .toList();
     }
 
+    /**
+     * Histórico de validações já feitas neste evento — busca por titular/comprador, mostra quem da
+     * equipe validou cada uma. Não existe uma tabela de auditoria separada: o único registro de
+     * quem validou é o próprio par usedAt/usedByUserId gravado atomicamente em markUsedIfValid.
+     */
+    public List<TicketCheckinHistoryOutput> listCheckinHistory(UUID eventId, UUID currentUserId, String query) {
+        Event event = eventRepository.findById(eventId)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Evento não encontrado."));
+        requireOwnerOrStaff(event, currentUserId);
+
+        List<Ticket> usedTickets = ticketRepository.findByEventIdOrderByCreatedAtAsc(eventId).stream()
+                .filter(ticket -> ticket.getStatus() == TicketStatus.USED)
+                .toList();
+
+        Set<UUID> userIds = Stream.concat(
+                        usedTickets.stream().map(Ticket::getBuyerUserId),
+                        usedTickets.stream().map(Ticket::getUsedByUserId).filter(id -> id != null))
+                .collect(Collectors.toSet());
+        Map<UUID, String> namesById = userRepository.findAllById(userIds).stream()
+                .collect(Collectors.toMap(User::getId, User::getName));
+
+        List<TicketCheckinHistoryOutput> result = usedTickets.stream()
+                .sorted(Comparator.comparing(Ticket::getUsedAt, Comparator.nullsLast(Comparator.reverseOrder())))
+                .map(ticket -> {
+                    String buyerName = namesById.getOrDefault(ticket.getBuyerUserId(), "—");
+                    String holderName = ticket.getHolderName() != null && !ticket.getHolderName().isBlank()
+                            ? ticket.getHolderName() : buyerName;
+                    String validatedByName = ticket.getUsedByUserId() != null
+                            ? namesById.getOrDefault(ticket.getUsedByUserId(), "—") : "—";
+                    return new TicketCheckinHistoryOutput(ticket.getId(), holderName, buyerName,
+                            ticket.getSequenceInOrder(), ticket.getUsedAt(), validatedByName);
+                })
+                .toList();
+
+        if (query == null || query.isBlank()) {
+            return result;
+        }
+        String normalizedQuery = query.trim().toLowerCase();
+        return result.stream()
+                .filter(t -> t.holderName().toLowerCase().contains(normalizedQuery)
+                        || t.buyerName().toLowerCase().contains(normalizedQuery))
+                .toList();
+    }
+
     /** Eventos em que o usuário logado pode fazer controle de portaria — dono ou equipe atribuída. */
     public List<MyDoorControlEventOutput> listMyDoorControlEvents(UUID currentUserId) {
         List<Event> events = new ArrayList<>();
@@ -327,9 +394,30 @@ public class TicketService {
         return UUID.randomUUID().toString().replace("-", "");
     }
 
+    /** Depois de uma transferência aceita, o holderName "de verdade" é o do clone, não o do original superado. */
+    private String effectiveHolderName(Ticket ticket) {
+        if (ticket.getStatus() == TicketStatus.TRANSFERRED && ticket.getSupersededByTicketId() != null) {
+            return ticketRepository.findById(ticket.getSupersededByTicketId())
+                    .map(Ticket::getHolderName)
+                    .orElse(ticket.getHolderName());
+        }
+        return ticket.getHolderName();
+    }
+
+    /**
+     * Uma transferência clona o ticket mantendo o mesmo (orderId, sequenceInOrder) do original —
+     * contar linhas simplesmente inflaria o total. Sequência distinta = quantidade real do pedido.
+     */
+    private int countDistinctSequencesInOrder(UUID orderId) {
+        return (int) ticketRepository.findByOrderIdOrderBySequenceInOrder(orderId).stream()
+                .map(Ticket::getSequenceInOrder)
+                .distinct()
+                .count();
+    }
+
     private TicketOutput toOutput(Ticket ticket) {
         return new TicketOutput(ticket.getId(), ticket.getOrderId(), ticket.getEventId(),
-                ticket.getSequenceInOrder(), ticket.getCode(), ticket.getHolderName(), ticket.getStatus(),
-                ticket.getUsedAt());
+                ticket.getSequenceInOrder(), ticket.getCode(), effectiveHolderName(ticket), ticket.getStatus(),
+                ticket.getUsedAt(), ticket.getTransferredAt());
     }
 }
