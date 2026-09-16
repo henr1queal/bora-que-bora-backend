@@ -124,9 +124,15 @@ public class TicketTransferService {
                     "Este ingresso não está mais disponível para transferência (já usado, cancelado ou já transferido).");
         }
 
+        // Hibernate agrupa o flush por tipo de operação (todo INSERT antes de todo UPDATE),
+        // independente da ordem em que os métodos são chamados aqui — sem o flush explícito abaixo,
+        // o INSERT do clone rodava ANTES do UPDATE que marca o original como TRANSFERRED, e os dois
+        // ficavam "ativos" ao mesmo tempo pro índice único parcial (ux_tickets_order_sequence_active),
+        // violando a constraint.
         Ticket clone = Ticket.cloneForTransfer(original, generateCode(), currentUserId, recipient.getName());
-        ticketRepository.save(clone);
         original.transferTo(clone.getId());
+        ticketRepository.saveAndFlush(original);
+        ticketRepository.save(clone);
         transfer.accept();
 
         userRepository.findById(transfer.getInitiatedByUserId())

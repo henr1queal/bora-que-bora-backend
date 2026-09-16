@@ -18,6 +18,7 @@ import com.silva.henrique.core_api.web.dto.TicketTransferOutput;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
@@ -34,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -214,6 +216,36 @@ class TicketTransferServiceTest {
         assertThat(original.getStatus()).isEqualTo(TicketStatus.TRANSFERRED);
         assertThat(original.getSupersededByTicketId()).isEqualTo(clone.getId());
         assertThat(transfer.getStatus()).isEqualTo(TicketTransferStatus.ACCEPTED);
+    }
+
+    /**
+     * Regressão: Hibernate agrupa o flush por tipo de operação (todo INSERT antes de todo UPDATE),
+     * então sem o saveAndFlush(original) explícito ANTES do save(clone), o clone (VALID) era inserido
+     * enquanto o original ainda estava VALID no banco — os dois colidiam no índice único parcial
+     * ux_tickets_order_sequence_active (violação real em produção: "duplicate key value violates
+     * unique constraint").
+     */
+    @Test
+    void accept_marcaOriginalComoTransferredEFlushaAntesDeInserirOClone() {
+        setUp();
+        UUID eventId = UUID.randomUUID();
+        UUID buyerUserId = UUID.randomUUID();
+        UUID recipientId = UUID.randomUUID();
+        Ticket original = ticketOf(eventId, buyerUserId);
+        TicketTransfer transfer = pendingTransferOf(original.getId(), buyerUserId, "ana@teste.com");
+
+        User recipient = new User("Ana Silva", "ana@teste.com", "hash");
+        ReflectionTestUtils.setField(recipient, "id", recipientId);
+
+        when(ticketTransferRepository.findByToken(transfer.getToken())).thenReturn(Optional.of(transfer));
+        when(userRepository.findById(recipientId)).thenReturn(Optional.of(recipient));
+        when(ticketRepository.findById(original.getId())).thenReturn(Optional.of(original));
+
+        service.accept(transfer.getToken(), recipientId);
+
+        InOrder order = inOrder(ticketRepository);
+        order.verify(ticketRepository).saveAndFlush(original);
+        order.verify(ticketRepository).save(any(Ticket.class));
     }
 
     @Test
