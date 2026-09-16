@@ -96,7 +96,7 @@ class TicketTransferServiceTest {
 
         assertThat(output.recipientEmail()).isEqualTo("novo@teste.com");
         assertThat(output.status()).isEqualTo(TicketTransferStatus.PENDING);
-        verify(ticketTransferRepository).save(any(TicketTransfer.class));
+        verify(ticketTransferRepository).saveAndFlush(any(TicketTransfer.class));
         verify(emailService).sendTicketTransferInvite(eq("novo@teste.com"), eq("Show Teste"), any(), eq(false));
     }
 
@@ -202,6 +202,7 @@ class TicketTransferServiceTest {
         when(ticketTransferRepository.findByToken(transfer.getToken())).thenReturn(Optional.of(transfer));
         when(userRepository.findById(recipientId)).thenReturn(Optional.of(recipient));
         when(ticketRepository.findById(original.getId())).thenReturn(Optional.of(original));
+        when(ticketTransferRepository.markAcceptedIfPending(transfer.getToken())).thenReturn(1);
 
         service.accept(transfer.getToken(), recipientId);
 
@@ -215,7 +216,9 @@ class TicketTransferServiceTest {
 
         assertThat(original.getStatus()).isEqualTo(TicketStatus.TRANSFERRED);
         assertThat(original.getSupersededByTicketId()).isEqualTo(clone.getId());
-        assertThat(transfer.getStatus()).isEqualTo(TicketTransferStatus.ACCEPTED);
+        // status ACCEPTED é gravado direto no banco via update atômico (markAcceptedIfPending) —
+        // o objeto TicketTransfer em memória (mock) não reflete isso, então a prova é a chamada em si.
+        verify(ticketTransferRepository).markAcceptedIfPending(transfer.getToken());
     }
 
     /**
@@ -240,12 +243,39 @@ class TicketTransferServiceTest {
         when(ticketTransferRepository.findByToken(transfer.getToken())).thenReturn(Optional.of(transfer));
         when(userRepository.findById(recipientId)).thenReturn(Optional.of(recipient));
         when(ticketRepository.findById(original.getId())).thenReturn(Optional.of(original));
+        when(ticketTransferRepository.markAcceptedIfPending(transfer.getToken())).thenReturn(1);
 
         service.accept(transfer.getToken(), recipientId);
 
         InOrder order = inOrder(ticketRepository);
         order.verify(ticketRepository).saveAndFlush(original);
         order.verify(ticketRepository).save(any(Ticket.class));
+    }
+
+    @Test
+    void accept_conviteReivindicadoPorOutraChamadaConcorrente_rejeitaComConflitoSemClonarDeNovo() {
+        setUp();
+        UUID eventId = UUID.randomUUID();
+        UUID buyerUserId = UUID.randomUUID();
+        UUID recipientId = UUID.randomUUID();
+        Ticket original = ticketOf(eventId, buyerUserId);
+        TicketTransfer transfer = pendingTransferOf(original.getId(), buyerUserId, "ana@teste.com");
+
+        User recipient = new User("Ana Silva", "ana@teste.com", "hash");
+        ReflectionTestUtils.setField(recipient, "id", recipientId);
+
+        when(ticketTransferRepository.findByToken(transfer.getToken())).thenReturn(Optional.of(transfer));
+        when(userRepository.findById(recipientId)).thenReturn(Optional.of(recipient));
+        when(ticketRepository.findById(original.getId())).thenReturn(Optional.of(original));
+        // 0 linhas afetadas — outra chamada já aceitou este convite entre a checagem de status e aqui.
+        when(ticketTransferRepository.markAcceptedIfPending(transfer.getToken())).thenReturn(0);
+
+        assertThatThrownBy(() -> service.accept(transfer.getToken(), recipientId))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("não está mais pendente");
+
+        verify(ticketRepository, never()).save(any(Ticket.class));
+        verify(ticketRepository, never()).saveAndFlush(any(Ticket.class));
     }
 
     @Test

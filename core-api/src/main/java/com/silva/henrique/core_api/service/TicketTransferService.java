@@ -16,6 +16,7 @@ import com.silva.henrique.core_api.email.EmailService;
 import com.silva.henrique.core_api.web.dto.TicketTransferDetailsOutput;
 import com.silva.henrique.core_api.web.dto.TicketTransferOutput;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -87,7 +88,15 @@ public class TicketTransferService {
         }
 
         TicketTransfer transfer = new TicketTransfer(ticketId, currentUserId, recipientEmail.toLowerCase());
-        ticketTransferRepository.save(transfer);
+        try {
+            // saveAndFlush (não save) — precisa que o INSERT rode AGORA, dentro deste try, pra um
+            // duplo clique/duplo Enter concorrente (que passou pela checagem acima antes de ambos
+            // commitarem) ser pego pelo índice único parcial em vez de virar 2 convites + 2 e-mails.
+            ticketTransferRepository.saveAndFlush(transfer);
+        } catch (DataIntegrityViolationException ex) {
+            throw new ResponseStatusException(CONFLICT,
+                    "Já existe uma transferência pendente para este ingresso — cancele antes de criar outra.");
+        }
 
         boolean recipientHasAccount = userRepository.existsByEmail(transfer.getRecipientEmail());
         String link = frontendOrigin + "/ingressos/transferencia/" + transfer.getToken();
@@ -124,6 +133,13 @@ public class TicketTransferService {
                     "Este ingresso não está mais disponível para transferência (já usado, cancelado ou já transferido).");
         }
 
+        // Trava atômica — se um aceite concorrente (duplo clique/duplo Enter) já reivindicou este
+        // convite entre a checagem de status lá em cima e aqui, essa chamada não afeta nenhuma
+        // linha e paramos antes de clonar o ticket de novo (mesmo princípio de markUsedIfValid).
+        if (ticketTransferRepository.markAcceptedIfPending(token) == 0) {
+            throw new ResponseStatusException(CONFLICT, "Este convite não está mais pendente.");
+        }
+
         // Hibernate agrupa o flush por tipo de operação (todo INSERT antes de todo UPDATE),
         // independente da ordem em que os métodos são chamados aqui — sem o flush explícito abaixo,
         // o INSERT do clone rodava ANTES do UPDATE que marca o original como TRANSFERRED, e os dois
@@ -133,7 +149,6 @@ public class TicketTransferService {
         original.transferTo(clone.getId());
         ticketRepository.saveAndFlush(original);
         ticketRepository.save(clone);
-        transfer.accept();
 
         userRepository.findById(transfer.getInitiatedByUserId())
                 .ifPresent(initiator -> emailService.sendTicketTransferAccepted(initiator.getEmail(), recipient.getName()));
