@@ -97,6 +97,23 @@ A URL do ngrok muda a cada restart do container (plano free) — repita os passo
 4. `POST /tickets/checkout` → publica no Redis Stream `stream:tickets-checkout`, `worker-bookings` persiste o `Order` de forma assíncrona.
 5. `GET /orders/me` no `core-api` → pedidos do usuário (lê a tabela que o `worker-bookings` escreve).
 
+## Modelo de cobrança (taxa de serviço)
+
+A taxa de serviço (`SERVICE_FEE_PERCENTAGE`, default 10%) é **somada** ao preço do ingresso — o
+comprador paga `subtotal + taxa`, e a produtora recebe 100% do subtotal via split na Asaas (a
+plataforma nunca desconta nada do valor do ingresso em si, nem divide a taxa com a produtora). Isso
+é o mesmo modelo usado por Sympla, Eventbrite e Ingresse ("taxa de conveniência" à parte do valor do
+ingresso) — não uma decisão isolada deste projeto.
+
+A tarifa fixa que a própria Asaas cobra por checkout hospedado (`ASAAS_FIXED_FEE`, ~R$1,99) **não**
+é repassada explicitamente ao comprador — ela sai da margem da plataforma (a taxa de serviço).
+`BatchService.requireViablePrice` garante, na criação/edição de um lote, que a taxa de serviço
+supere essa tarifa com uma folga mínima real (`MIN_PLATFORM_MARGIN`, default R$1,00) — sem essa
+folga, um preço no limite exato geraria lucro líquido ~zero por unidade vendida, mesmo passando
+numa validação só de "maior que zero". Cupons de desconto (se aplicados) reduzem o subtotal *antes*
+de calcular a taxa de serviço, então o split pro organizador também diminui proporcionalmente — é a
+produtora quem banca o desconto de um cupom que ela mesma criou, não a plataforma.
+
 ## Variáveis de ambiente relevantes
 
 | Variável | Módulo | Default | Descrição |
@@ -113,7 +130,10 @@ A URL do ngrok muda a cada restart do container (plano free) — repita os passo
 | `BREVO_SMTP_USERNAME` | core-api, worker-bookings | (vazio) | Login SMTP da conta Brevo — **sem isso, todo e-mail falha silenciosamente** (nunca derruba o fluxo de compra/estorno, só não envia) |
 | `BREVO_SMTP_PASSWORD` | core-api, worker-bookings | (vazio) | Senha/chave SMTP da conta Brevo — mesma observação acima |
 | `MAIL_FROM` | core-api, worker-bookings | `no-reply@boraquebora.com.br` | Remetente usado em todo e-mail transacional |
-| `SERVICE_FEE_PERCENTAGE` | worker-bookings | 10 | Taxa de conveniência (%) sobre o subtotal |
+| `SERVICE_FEE_PERCENTAGE` | core-api, worker-bookings | 10 | Taxa de conveniência (%) — **acrescentada** ao subtotal (o comprador paga subtotal + taxa; a produtora recebe 100% do subtotal via split). Mesmo padrão de mercado do Sympla/Eventbrite/Ingresse (taxa de conveniência à parte, não split com a produtora nem descontada do valor do ingresso). Precisa ser o **mesmo valor** nos dois serviços (não há módulo compartilhado) |
+| `ASAAS_FIXED_FEE` | core-api | 1.99 | Tarifa fixa que a Asaas desconta de todo checkout hospedado, antes do split — usada só pra validar se um preço de lote é viável (`BatchService.requireViablePrice`), nunca cobrada separadamente do comprador |
+| `MIN_CHECKOUT_TOTAL` | core-api | 5.00 | Cobrança mínima absoluta que a Asaas aceita por checkout, independente de split — mesma validação acima |
+| `MIN_PLATFORM_MARGIN` | core-api | 1.00 | Margem líquida mínima (taxa de serviço − tarifa fixa da Asaas) que um lote precisa garantir por unidade — sem isso, um preço no limite exato passava na validação mas dava lucro líquido ~zero pra plataforma (revisão do cálculo de taxa) |
 | `PAYMENT_GATEWAY` | worker-bookings | `mock` | `mock` (dev local, sem depender da Asaas) ou `asaas` (cria checkout de verdade) |
 | `ASAAS_BASE_URL` | worker-bookings | `https://api-sandbox.asaas.com` | trocar pra `https://api.asaas.com` em produção |
 | `ASAAS_API_KEY` | worker-bookings | (vazio) | `access_token` da conta principal Asaas — **obrigatório em produção** |

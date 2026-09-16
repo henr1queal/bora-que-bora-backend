@@ -41,13 +41,15 @@ public class BatchService {
     private final BigDecimal serviceFeePercentage;
     private final BigDecimal asaasFixedFee;
     private final BigDecimal minCheckoutTotal;
+    private final BigDecimal minPlatformMargin;
 
     public BatchService(BatchRepository batchRepository, TicketTypeService ticketTypeService,
                          TicketTypeRepository ticketTypeRepository, EventService eventService,
                          BatchRedisPublisher batchRedisPublisher,
                          @Value("${pricing.service-fee-percentage}") BigDecimal serviceFeePercentage,
                          @Value("${pricing.asaas-fixed-fee}") BigDecimal asaasFixedFee,
-                         @Value("${pricing.min-checkout-total}") BigDecimal minCheckoutTotal) {
+                         @Value("${pricing.min-checkout-total}") BigDecimal minCheckoutTotal,
+                         @Value("${pricing.min-platform-margin}") BigDecimal minPlatformMargin) {
         this.batchRepository = batchRepository;
         this.ticketTypeService = ticketTypeService;
         this.ticketTypeRepository = ticketTypeRepository;
@@ -56,24 +58,30 @@ public class BatchService {
         this.serviceFeePercentage = serviceFeePercentage;
         this.asaasFixedFee = asaasFixedFee;
         this.minCheckoutTotal = minCheckoutTotal;
+        this.minPlatformMargin = minPlatformMargin;
     }
 
     /**
      * Sem isso, um preço baixo passa na criação do lote mas todo checkout falha na Asaas (confirmado
      * ao vivo: R$1,10/unidade rejeitado por ferir as duas regras abaixo simultaneamente). Calculado
      * sempre pro pior caso (quantidade=1), que é sempre o mais restritivo já que as duas grandezas
-     * escalam proporcionalmente com a quantidade.
+     * escalam proporcionalmente com a quantidade. Exige mais que só "taxa de serviço > tarifa da
+     * Asaas": exige uma margem líquida mínima de verdade, senão um lote no limite exato dava lucro
+     * líquido ~zero por unidade (revisão do cálculo de taxa, sem mudar o modelo — a taxa continua
+     * sendo cobrada do comprador, como já era, só a validação de viabilidade ficou mais realista).
      */
     private void requireViablePrice(BigDecimal unitPrice) {
         BigDecimal serviceFee = unitPrice.multiply(serviceFeePercentage)
                 .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
         BigDecimal total = unitPrice.add(serviceFee);
-        if (total.compareTo(minCheckoutTotal) < 0 || serviceFee.compareTo(asaasFixedFee) <= 0) {
+        BigDecimal netMargin = serviceFee.subtract(asaasFixedFee);
+        if (total.compareTo(minCheckoutTotal) < 0 || netMargin.compareTo(minPlatformMargin) < 0) {
             throw new ResponseStatusException(BAD_REQUEST,
                     "Preço abaixo do mínimo viável — com a taxa de serviço atual, uma unidade desse "
-                            + "ingresso geraria uma cobrança que o gateway de pagamento recusa (mínimo de "
-                            + minCheckoutTotal + " no total, e a taxa de serviço precisa superar "
-                            + asaasFixedFee + "). Aumente o preço do lote.");
+                            + "ingresso geraria uma cobrança que o gateway de pagamento recusa, ou uma margem "
+                            + "líquida praticamente nula pra plataforma (mínimo de " + minCheckoutTotal
+                            + " no total, e a taxa de serviço precisa superar a tarifa fixa da Asaas ("
+                            + asaasFixedFee + ") em pelo menos " + minPlatformMargin + "). Aumente o preço do lote.");
         }
     }
 

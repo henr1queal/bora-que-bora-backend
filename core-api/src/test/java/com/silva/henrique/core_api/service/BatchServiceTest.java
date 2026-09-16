@@ -61,7 +61,8 @@ class BatchServiceTest {
     @org.junit.jupiter.api.BeforeEach
     void setUp() {
         batchService = new BatchService(batchRepository, ticketTypeService, ticketTypeRepository, eventService,
-                batchRedisPublisher, BigDecimal.TEN, new BigDecimal("1.99"), new BigDecimal("5.00"));
+                batchRedisPublisher, BigDecimal.TEN, new BigDecimal("1.99"), new BigDecimal("5.00"),
+                new BigDecimal("1.00"));
     }
 
     @Test
@@ -83,6 +84,30 @@ class BatchServiceTest {
         verify(batchRepository, never()).save(any());
     }
 
+    /**
+     * R$25 passava na regra antiga (taxa de serviço R$2,50 > tarifa fixa R$1,99), mas deixava a
+     * plataforma com só R$0,51 de margem líquida por unidade — revisão do cálculo de taxa (Fase J)
+     * exige uma margem mínima de verdade, não só "maior que zero".
+     */
+    @Test
+    void create_taxaDeServicoMaiorQueATarifaDaAsaasMasMargemLiquidaInsuficiente_rejeitaCom400() {
+        UUID ticketTypeId = UUID.randomUUID();
+        UUID companyId = UUID.randomUUID();
+        TicketType ticketType = new TicketType(UUID.randomUUID(), "Pista", 0);
+        ReflectionTestUtils.setField(ticketType, "id", ticketTypeId);
+        Event event = new Event(companyId, "Show", "<p>x</p>",
+                com.silva.henrique.core_api.domain.event.BrazilianState.AL, "Maceió", "Rua X", Instant.now());
+        when(ticketTypeService.findOrThrow(ticketTypeId)).thenReturn(ticketType);
+        when(ticketTypeService.requireOwner(ticketType, companyId)).thenReturn(event);
+
+        BatchInput input = new BatchInput("Lote 1", 1, new BigDecimal("25.00"), 10, Instant.now(), null);
+
+        assertThatThrownBy(() -> batchService.create(ticketTypeId, companyId, input))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("Preço abaixo do mínimo viável");
+        verify(batchRepository, never()).save(any());
+    }
+
     @Test
     void create_precoAcimaDoMinimoViavel_criaComSucesso() {
         UUID ticketTypeId = UUID.randomUUID();
@@ -97,7 +122,7 @@ class BatchServiceTest {
         when(batchRepository.findFirstByTicketTypeIdAndStatusOrderBySequenceAsc(ticketTypeId, BatchStatus.ACTIVE))
                 .thenReturn(Optional.empty());
 
-        BatchInput input = new BatchInput("Lote 1", 1, new BigDecimal("25.00"), 10, Instant.now(), null);
+        BatchInput input = new BatchInput("Lote 1", 1, new BigDecimal("35.00"), 10, Instant.now(), null);
 
         batchService.create(ticketTypeId, companyId, input);
 
