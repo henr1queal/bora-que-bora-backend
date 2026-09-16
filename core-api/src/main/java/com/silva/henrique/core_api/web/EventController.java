@@ -93,6 +93,12 @@ public class EventController {
         return ResponseEntity.ok(eventService.closeGates(id, CurrentUser.companyId()));
     }
 
+    /** Dono OU ROOT — encerra o evento manualmente (fecha o portão junto). Idempotente. */
+    @PostMapping("/{id}/end")
+    public ResponseEntity<EventOutput> end(@PathVariable UUID id) {
+        return ResponseEntity.ok(eventService.end(id, CurrentUser.companyId()));
+    }
+
     /** Dono OU ROOT — encerra a venda de ingressos antes da hora, sem esperar o evento começar. */
     @PostMapping("/{id}/close-sales")
     public ResponseEntity<Void> closeSales(@PathVariable UUID id) {

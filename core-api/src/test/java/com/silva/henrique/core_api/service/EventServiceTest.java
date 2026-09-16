@@ -76,7 +76,7 @@ class EventServiceTest {
 
     private EventInput inputWithStartsAt(Instant startsAt) {
         return new EventInput("Show Teste", "<p>x</p>", BrazilianState.AL, "Maceió", "Rua X", startsAt,
-                AgeRating.SIXTEEN, 48, true, null);
+                AgeRating.SIXTEEN, 48, true, null, null);
     }
 
     private Event eventOf(UUID companyId, Instant startsAt) {
@@ -114,6 +114,18 @@ class EventServiceTest {
         assertThatThrownBy(() -> eventService.create(companyId, inputWithStartsAt(past)))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("futuro");
+    }
+
+    @Test
+    void create_endsAtAntesDeStartsAt_rejeitaCom400() {
+        UUID companyId = UUID.randomUUID();
+        Instant startsAt = Instant.now().plus(30, ChronoUnit.DAYS);
+        EventInput input = new EventInput("Show Teste", "<p>x</p>", BrazilianState.AL, "Maceió", "Rua X", startsAt,
+                AgeRating.SIXTEEN, 48, true, null, startsAt.minus(1, ChronoUnit.HOURS));
+
+        assertThatThrownBy(() -> eventService.create(companyId, input))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("depois do início");
     }
 
     @Test
@@ -269,6 +281,84 @@ class EventServiceTest {
         eventService.closeGates(event.getId(), companyId);
 
         assertThat(event.isGatesOpen()).isFalse();
+    }
+
+    @Test
+    void openGates_eventoEncerrado_rejeitaComConflito() {
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId, Instant.now().plus(30, ChronoUnit.DAYS));
+        event.end();
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        assertThatThrownBy(() -> eventService.openGates(event.getId(), companyId))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("encerrado");
+        assertThat(event.isGatesOpen()).isFalse();
+    }
+
+    @Test
+    void end_comoDono_encerraEFechaPortao() {
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId, Instant.now().plus(30, ChronoUnit.DAYS));
+        event.openGates();
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        eventService.end(event.getId(), companyId);
+
+        assertThat(event.getEndedAt()).isNotNull();
+        assertThat(event.isGatesOpen()).isFalse();
+    }
+
+    @Test
+    void end_jaEncerrado_naoQuebraEMantemEndedAtOriginal() {
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId, Instant.now().plus(30, ChronoUnit.DAYS));
+        event.end();
+        Instant firstEndedAt = event.getEndedAt();
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        eventService.end(event.getId(), companyId);
+
+        assertThat(event.getEndedAt()).isEqualTo(firstEndedAt);
+    }
+
+    @Test
+    void end_terceiroSemSerDonoNemRoot_negaAcesso() {
+        loginAs(UserRole.USER);
+        Event event = eventOf(UUID.randomUUID(), Instant.now().plus(30, ChronoUnit.DAYS));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        assertThatThrownBy(() -> eventService.end(event.getId(), UUID.randomUUID()))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThat(event.getEndedAt()).isNull();
+    }
+
+    @Test
+    void endAutomatically_semDonoNemContextoDeUsuario_encerraMesmoAssim() {
+        Event event = eventOf(UUID.randomUUID(), Instant.now().plus(30, ChronoUnit.DAYS));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        eventService.endAutomatically(event.getId());
+
+        assertThat(event.getEndedAt()).isNotNull();
+    }
+
+    @Test
+    void endAutomatically_eventoInexistente_naoQuebra() {
+        UUID eventId = UUID.randomUUID();
+        when(eventRepository.findById(eventId)).thenReturn(Optional.empty());
+
+        eventService.endAutomatically(eventId);
+    }
+
+    @Test
+    void findEndableEvents_delegaPraORepositorio() {
+        Instant now = Instant.now();
+        when(eventRepository.findByEndsAtBeforeAndEndedAtIsNull(now)).thenReturn(List.of());
+
+        eventService.findEndableEvents(now);
+
+        verify(eventRepository).findByEndsAtBeforeAndEndedAtIsNull(now);
     }
 
     @Test

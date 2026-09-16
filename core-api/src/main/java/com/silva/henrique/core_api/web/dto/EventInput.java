@@ -18,5 +18,6 @@ public record EventInput(
         @NotNull AgeRating ageRating,
         @NotNull @Min(0) Integer refundCutoffHours,
         @NotNull Boolean holderNameChangeEnabled,
-        @Min(0) Integer holderNameChangeCutoffHours) {
+        @Min(0) Integer holderNameChangeCutoffHours,
+        Instant endsAt) {
 }

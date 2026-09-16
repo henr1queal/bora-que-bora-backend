@@ -26,6 +26,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -74,6 +75,8 @@ public class EventService {
         event.setRefundCutoffHours(input.refundCutoffHours());
         event.setHolderNameChangeEnabled(input.holderNameChangeEnabled());
         event.setHolderNameChangeCutoffHours(input.holderNameChangeCutoffHours());
+        requireEndsAtAfterStartsAt(input.endsAt(), input.startsAt());
+        event.setEndsAt(input.endsAt());
         eventRepository.save(event);
         return toOutput(event);
     }
@@ -141,6 +144,8 @@ public class EventService {
         event.setRefundCutoffHours(input.refundCutoffHours());
         event.setHolderNameChangeEnabled(input.holderNameChangeEnabled());
         event.setHolderNameChangeCutoffHours(input.holderNameChangeCutoffHours());
+        requireEndsAtAfterStartsAt(input.endsAt(), input.startsAt());
+        event.setEndsAt(input.endsAt());
         return toOutput(event);
     }
 
@@ -204,6 +209,9 @@ public class EventService {
     public EventOutput openGates(UUID id, UUID currentUserCompanyId) {
         Event event = findOrThrow(id);
         requireOwnerOrRoot(event, currentUserCompanyId);
+        if (event.getEndedAt() != null) {
+            throw new ResponseStatusException(CONFLICT, "Evento encerrado — não é possível reabrir o portão.");
+        }
         event.openGates();
         return toOutput(event);
     }
@@ -214,6 +222,31 @@ public class EventService {
         requireOwnerOrRoot(event, currentUserCompanyId);
         event.closeGates();
         return toOutput(event);
+    }
+
+    /** Manual, acionado pela produtora dona ou ROOT — mesmo padrão de closeGates/closeSales. Idempotente. */
+    @Transactional
+    public EventOutput end(UUID id, UUID currentUserCompanyId) {
+        Event event = findOrThrow(id);
+        requireOwnerOrRoot(event, currentUserCompanyId);
+        if (event.getEndedAt() == null) {
+            event.end();
+        }
+        return toOutput(event);
+    }
+
+    /** Sem checagem de dono — acionado só pelo EventScheduler a partir de endsAt configurado pela própria produtora. */
+    @Transactional
+    public void endAutomatically(UUID eventId) {
+        eventRepository.findById(eventId).ifPresent(event -> {
+            if (event.getEndedAt() == null) {
+                event.end();
+            }
+        });
+    }
+
+    public List<Event> findEndableEvents(Instant now) {
+        return eventRepository.findByEndsAtBeforeAndEndedAtIsNull(now);
     }
 
     @Transactional
@@ -279,6 +312,12 @@ public class EventService {
         }
     }
 
+    private void requireEndsAtAfterStartsAt(Instant endsAt, Instant startsAt) {
+        if (endsAt != null && !endsAt.isAfter(startsAt)) {
+            throw new ResponseStatusException(BAD_REQUEST, "O encerramento automático precisa ser depois do início do evento.");
+        }
+    }
+
     /** Só publica o evento se ele tiver pelo menos um tipo de ingresso com pelo menos um lote. */
     private void requireSellableTicketType(UUID eventId) {
         boolean hasSellable = ticketTypeRepository.findByEventIdOrderByDisplayOrderAsc(eventId).stream()
@@ -304,6 +343,6 @@ public class EventService {
                 event.getState(), event.getCity(), event.getStreet(), event.getImageUrl(), event.getImageThumbnailUrl(),
                 event.getStartsAt(), event.getStatus(), event.getRejectionReason(), event.isGatesOpen(),
                 event.getAgeRating(), event.getRefundCutoffHours(), event.isHolderNameChangeEnabled(),
-                event.getHolderNameChangeCutoffHours());
+                event.getHolderNameChangeCutoffHours(), event.getEndsAt(), event.getEndedAt());
     }
 }

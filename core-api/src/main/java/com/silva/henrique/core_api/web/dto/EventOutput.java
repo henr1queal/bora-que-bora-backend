@@ -24,5 +24,7 @@ public record EventOutput(
         AgeRating ageRating,
         int refundCutoffHours,
         boolean holderNameChangeEnabled,
-        Integer holderNameChangeCutoffHours) {
+        Integer holderNameChangeCutoffHours,
+        Instant endsAt,
+        Instant endedAt) {
 }

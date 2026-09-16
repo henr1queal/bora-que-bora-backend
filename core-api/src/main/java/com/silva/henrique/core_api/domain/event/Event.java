@@ -89,6 +89,12 @@ public class Event {
     @Column(nullable = false)
     private boolean gatesOpen = false;
 
+    /** Opcional — só preenchido se a produtora quiser encerramento automático por horário (ver EventScheduler). */
+    private Instant endsAt;
+
+    /** Quando o evento de fato encerrou (manual ou automático). Null = ainda não encerrou. */
+    private Instant endedAt;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -129,6 +135,12 @@ public class Event {
     }
 
     public void closeGates() {
+        this.gatesOpen = false;
+    }
+
+    /** Encerra o evento — fecha o portão junto (bloqueio automático de novas validações). Idempotente na prática (ver EventService). */
+    public void end() {
+        this.endedAt = Instant.now();
         this.gatesOpen = false;
     }
 

@@ -6,12 +6,16 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
 public interface EventRepository extends JpaRepository<Event, UUID> {
 
     List<Event> findByCompanyId(UUID companyId);
+
+    /** Só dispara encerramento automático pra quem configurou endsAt e ainda não encerrou. */
+    List<Event> findByEndsAtBeforeAndEndedAtIsNull(Instant instant);
 
     /**
      * companyId/status/state/query são todos opcionais (null = sem filtro) — status é resolvido
@@ -26,7 +30,7 @@ public interface EventRepository extends JpaRepository<Event, UUID> {
               AND (:status IS NULL OR e.status = :status)
               AND (:state IS NULL OR e.state = :state)
               AND (:query IS NULL OR to_tsvector('portuguese', e.name) @@ to_tsquery('portuguese', :query))
-            ORDER BY e.created_at DESC
+            ORDER BY (e.ended_at IS NOT NULL) ASC, e.created_at DESC
             """,
             countQuery = """
             SELECT count(*) FROM events e
