@@ -14,5 +14,7 @@ public record TicketOutput(
         String holderName,
         TicketStatus status,
         Instant usedAt,
-        Instant transferredAt) {
+        Instant transferredAt,
+        // Nunca expor holderUserId (ID de outra conta) — só o booleano já resolvido pelo backend.
+        boolean mine) {
 }

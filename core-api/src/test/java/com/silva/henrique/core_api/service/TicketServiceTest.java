@@ -396,6 +396,58 @@ class TicketServiceTest {
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0).code()).isEqualTo("abc");
+        assertThat(result.get(0).mine()).isTrue();
+    }
+
+    @Test
+    void listForOrder_ingressoTransferidoUmaVez_mostraSoUmaLinhaSemAcaoPraOComprador() {
+        UUID orderId = UUID.randomUUID();
+        UUID buyerUserId = UUID.randomUUID();
+        UUID recipientUserId = UUID.randomUUID();
+        Ticket original = new Ticket(orderId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), buyerUserId, 1,
+                "code-a", "11144477735");
+        ReflectionTestUtils.setField(original, "id", UUID.randomUUID());
+        Ticket clone = Ticket.cloneForTransfer(original, "code-b", recipientUserId, "Recebedor");
+        ReflectionTestUtils.setField(clone, "id", UUID.randomUUID());
+        original.transferTo(clone.getId());
+
+        when(ticketRepository.findByOrderIdOrderBySequenceInOrder(orderId)).thenReturn(List.of(original, clone));
+        when(ticketRepository.findById(clone.getId())).thenReturn(Optional.of(clone));
+
+        List<TicketOutput> result = ticketService.listForOrder(orderId, buyerUserId);
+
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).code()).isEqualTo("code-a");
+        assertThat(result.get(0).status()).isEqualTo(TicketStatus.TRANSFERRED);
+        assertThat(result.get(0).holderName()).isEqualTo("Recebedor");
+    }
+
+    @Test
+    void listForOrder_cadeiaDeDoisRepasses_mostraSoUmaLinhaComOTitularAtual() {
+        UUID orderId = UUID.randomUUID();
+        UUID buyerUserId = UUID.randomUUID();
+        UUID recipient1Id = UUID.randomUUID();
+        UUID recipient2Id = UUID.randomUUID();
+        Ticket a = new Ticket(orderId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), buyerUserId, 1,
+                "code-a", "11144477735");
+        ReflectionTestUtils.setField(a, "id", UUID.randomUUID());
+        Ticket b = Ticket.cloneForTransfer(a, "code-b", recipient1Id, "Primeiro Recebedor");
+        ReflectionTestUtils.setField(b, "id", UUID.randomUUID());
+        a.transferTo(b.getId());
+        Ticket c = Ticket.cloneForTransfer(b, "code-c", recipient2Id, "Segundo Recebedor");
+        ReflectionTestUtils.setField(c, "id", UUID.randomUUID());
+        b.transferTo(c.getId());
+
+        when(ticketRepository.findByOrderIdOrderBySequenceInOrder(orderId)).thenReturn(List.of(a, b, c));
+        when(ticketRepository.findById(c.getId())).thenReturn(Optional.of(c));
+
+        List<TicketOutput> result = ticketService.listForOrder(orderId, buyerUserId);
+
+        // só o elo B (o que virou TRANSFERRED apontando pro titular atual C) — nunca A (desatualizado) nem C (não é mais do comprador).
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).code()).isEqualTo("code-b");
+        assertThat(result.get(0).status()).isEqualTo(TicketStatus.TRANSFERRED);
+        assertThat(result.get(0).holderName()).isEqualTo("Segundo Recebedor");
     }
 
     @Test
@@ -430,6 +482,31 @@ class TicketServiceTest {
 
         var all = ticketService.listForDoorControl(event.getId(), ownerId, null);
         assertThat(all).hasSize(2);
+    }
+
+    @Test
+    void listForDoorControl_nuncaListaIngressoTransferido() {
+        UUID ownerId = UUID.randomUUID();
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId);
+
+        UUID buyerId = UUID.randomUUID();
+        Ticket original = new Ticket(UUID.randomUUID(), event.getId(), UUID.randomUUID(), UUID.randomUUID(), buyerId,
+                1, "code-a", "11144477735");
+        ReflectionTestUtils.setField(original, "id", UUID.randomUUID());
+        Ticket clone = Ticket.cloneForTransfer(original, "code-b", UUID.randomUUID(), "Recebedor");
+        ReflectionTestUtils.setField(clone, "id", UUID.randomUUID());
+        original.transferTo(clone.getId());
+
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        when(companyRepository.findById(companyId)).thenReturn(Optional.of(new Company(ownerId, "X", null, "a@a.com", "1")));
+        when(ticketRepository.findByEventIdOrderByCreatedAtAsc(event.getId())).thenReturn(List.of(original, clone));
+        when(userRepository.findById(buyerId)).thenReturn(Optional.of(new User("Comprador", "c@teste.com", "hash")));
+
+        var result = ticketService.listForDoorControl(event.getId(), ownerId, null);
+
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).status()).isEqualTo(TicketStatus.VALID);
     }
 
     @Test

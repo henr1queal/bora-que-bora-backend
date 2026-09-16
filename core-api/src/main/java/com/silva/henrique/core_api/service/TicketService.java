@@ -210,26 +210,48 @@ public class TicketService {
      * "Meus pedidos" do comprador — nunca mostra o clone de uma transferência aceita (esse ticket
      * agora pertence à conta de quem recebeu; ver listReceivedByHolder). O ticket original continua
      * aparecendo aqui, só que com status TRANSFERRED e o nome do novo titular, por transparência.
+     * Suporta cadeias de repasse de qualquer profundidade (A→B→C...) — sempre exatamente uma linha
+     * por sequência comprada, nunca o clone que está atualmente com outra conta.
      */
     public List<TicketOutput> listForOrder(UUID orderId, UUID currentUserId) {
         List<Ticket> tickets = ticketRepository.findByOrderIdOrderBySequenceInOrder(orderId);
         if (!tickets.isEmpty() && !tickets.get(0).getBuyerUserId().equals(currentUserId)) {
             throw new AccessDeniedException("Você não é o comprador deste pedido.");
         }
-        Set<UUID> cloneIds = tickets.stream()
-                .map(Ticket::getSupersededByTicketId)
-                .filter(id -> id != null)
-                .collect(Collectors.toSet());
-        return tickets.stream()
-                .filter(t -> !cloneIds.contains(t.getId()))
-                .map(this::toOutput)
+        Map<Integer, List<Ticket>> bySequence = tickets.stream()
+                .collect(Collectors.groupingBy(Ticket::getSequenceInOrder));
+        return bySequence.keySet().stream()
+                .sorted()
+                .map(sequence -> resolveDisplayTicket(bySequence.get(sequence)))
+                .map(ticket -> toOutput(ticket, currentUserId))
                 .toList();
+    }
+
+    /**
+     * Acha a "ponta" da cadeia de repasse (sem supersededByTicketId — sempre existe exatamente uma).
+     * Se a ponta nunca foi transferida (holderUserId nulo), ela é o próprio ticket do comprador,
+     * mostra ela. Se já foi transferida (não importa quantos saltos), a ponta pertence a outra
+     * conta — mostra em vez disso o elo imediatamente anterior (o que virou TRANSFERRED), cujo
+     * effectiveHolderName já resolve o nome do titular atual.
+     */
+    private Ticket resolveDisplayTicket(List<Ticket> chain) {
+        Ticket tail = chain.stream()
+                .filter(t -> t.getSupersededByTicketId() == null)
+                .findFirst()
+                .orElseThrow();
+        if (tail.getHolderUserId() == null) {
+            return tail;
+        }
+        return chain.stream()
+                .filter(t -> tail.getId().equals(t.getSupersededByTicketId()))
+                .findFirst()
+                .orElse(tail);
     }
 
     /** Ingressos recebidos por transferência de outra conta — não pertencem a nenhum pedido do usuário logado. */
     public List<TicketOutput> listReceivedByHolder(UUID currentUserId) {
         return ticketRepository.findByHolderUserIdOrderByCreatedAtDesc(currentUserId).stream()
-                .map(this::toOutput)
+                .map(ticket -> toOutput(ticket, currentUserId))
                 .toList();
     }
 
@@ -274,13 +296,19 @@ public class TicketService {
         return ticketPdfService.generate(data);
     }
 
-    /** Lista os ingressos do evento com nome/CPF do comprador, pra conferência na portaria. */
+    /**
+     * Lista os ingressos do evento com nome/CPF do comprador, pra conferência na portaria. Nunca
+     * inclui um ticket TRANSFERRED — o QR antigo não é mais válido pra entrada, então não faz
+     * sentido nem aparecer na lista (só confundiria a contagem "X de Y validados" e a busca).
+     */
     public List<DoorControlTicketOutput> listForDoorControl(UUID eventId, UUID currentUserId, String query) {
         Event event = eventRepository.findById(eventId)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Evento não encontrado."));
         requireOwnerOrStaff(event, currentUserId);
 
-        List<Ticket> tickets = ticketRepository.findByEventIdOrderByCreatedAtAsc(eventId);
+        List<Ticket> tickets = ticketRepository.findByEventIdOrderByCreatedAtAsc(eventId).stream()
+                .filter(t -> t.getStatus() != TicketStatus.TRANSFERRED)
+                .toList();
         Map<UUID, User> buyersById = new HashMap<>();
         for (Ticket ticket : tickets) {
             buyersById.computeIfAbsent(ticket.getBuyerUserId(), id -> userRepository.findById(id).orElse(null));
@@ -394,14 +422,21 @@ public class TicketService {
         return UUID.randomUUID().toString().replace("-", "");
     }
 
-    /** Depois de uma transferência aceita, o holderName "de verdade" é o do clone, não o do original superado. */
+    /**
+     * Depois de uma transferência aceita, o holderName "de verdade" é o do titular atual, não o do
+     * ticket superado — anda a cadeia inteira (A→B→C...) até achar a ponta, pra sempre devolver
+     * quem é o titular AGORA, não importa quantos saltos de repasse aconteceram no meio.
+     */
     private String effectiveHolderName(Ticket ticket) {
-        if (ticket.getStatus() == TicketStatus.TRANSFERRED && ticket.getSupersededByTicketId() != null) {
-            return ticketRepository.findById(ticket.getSupersededByTicketId())
-                    .map(Ticket::getHolderName)
-                    .orElse(ticket.getHolderName());
+        Ticket current = ticket;
+        while (current.getStatus() == TicketStatus.TRANSFERRED && current.getSupersededByTicketId() != null) {
+            Ticket next = ticketRepository.findById(current.getSupersededByTicketId()).orElse(null);
+            if (next == null) {
+                break;
+            }
+            current = next;
         }
-        return ticket.getHolderName();
+        return current.getHolderName();
     }
 
     /**
@@ -415,9 +450,12 @@ public class TicketService {
                 .count();
     }
 
-    private TicketOutput toOutput(Ticket ticket) {
+    /** "mine" nunca vaza o ID de outra conta pro frontend — só a comparação já resolvida aqui. */
+    private TicketOutput toOutput(Ticket ticket, UUID currentUserId) {
+        UUID effectiveHolderId = ticket.getHolderUserId() != null ? ticket.getHolderUserId() : ticket.getBuyerUserId();
+        boolean mine = effectiveHolderId.equals(currentUserId);
         return new TicketOutput(ticket.getId(), ticket.getOrderId(), ticket.getEventId(),
                 ticket.getSequenceInOrder(), ticket.getCode(), effectiveHolderName(ticket), ticket.getStatus(),
-                ticket.getUsedAt(), ticket.getTransferredAt());
+                ticket.getUsedAt(), ticket.getTransferredAt(), mine);
     }
 }
