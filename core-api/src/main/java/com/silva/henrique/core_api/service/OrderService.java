@@ -101,7 +101,10 @@ public class OrderService {
                 amountPending = row.getSubtotalSum();
             }
         }
-        return new EventStatsOutput(ticketsSold, ordersPaid, ordersPending, amountReceived, amountPending);
+        long ordersWithCoupon = orderRepository.countPaidOrdersWithCoupon(eventId);
+        BigDecimal totalDiscountAmount = orderRepository.sumDiscountForPaidOrders(eventId);
+        return new EventStatsOutput(ticketsSold, ordersPaid, ordersPending, amountReceived, amountPending,
+                ordersWithCoupon, totalDiscountAmount);
     }
 
     /** Faturamento da plataforma inteira — só ROOT, uma única query agregada (ver OrderRepository). */
