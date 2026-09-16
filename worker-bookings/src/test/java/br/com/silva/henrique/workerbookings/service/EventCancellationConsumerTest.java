@@ -32,11 +32,15 @@ class EventCancellationConsumerTest {
     @Mock
     private OrderFailedProducer orderFailedProducer;
 
+    @Mock
+    private EventCancellationNotificationService notificationService;
+
     private EventCancellationConsumer consumer;
 
     @BeforeEach
     void setUp() {
-        consumer = new EventCancellationConsumer(new ObjectMapper(), orderRepository, refundService, orderFailedProducer);
+        consumer = new EventCancellationConsumer(new ObjectMapper(), orderRepository, refundService,
+                orderFailedProducer, notificationService);
     }
 
     private Order orderWithStatus(UUID id, UUID batchId, String status) {
@@ -60,7 +64,8 @@ class EventCancellationConsumerTest {
 
         verify(orderRepository).markCancelledIfPending(orderId);
         verify(orderFailedProducer).publish(orderId, batchId, 2);
-        verify(refundService, never()).refundOne(any());
+        verify(refundService, never()).refundForEventCancellation(any());
+        verify(notificationService).notifyAffected(eventId, List.of(pending));
     }
 
     @Test
@@ -72,9 +77,10 @@ class EventCancellationConsumerTest {
 
         consumer.onEventCancelled("{\"eventId\": \"" + eventId + "\"}");
 
-        verify(refundService).refundOne(paid);
+        verify(refundService).refundForEventCancellation(paid);
         verify(orderRepository, never()).markCancelledIfPending(any());
         verify(orderFailedProducer, never()).publish(any(), any(), org.mockito.ArgumentMatchers.anyInt());
+        verify(notificationService).notifyAffected(eventId, List.of(paid));
     }
 
     @Test
@@ -88,6 +94,7 @@ class EventCancellationConsumerTest {
         consumer.onEventCancelled("{\"eventId\": \"" + eventId + "\"}");
 
         verify(orderFailedProducer, never()).publish(any(), any(), org.mockito.ArgumentMatchers.anyInt());
-        verify(refundService, never()).refundOne(any());
+        verify(refundService, never()).refundForEventCancellation(any());
+        verify(notificationService).notifyAffected(eventId, List.of());
     }
 }

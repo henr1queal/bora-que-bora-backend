@@ -43,6 +43,23 @@ public class RefundService {
     }
 
     public void refundOne(Order order) {
+        boolean refunded = doRefund(order);
+        notifyBuyer(order);
+        if (refunded) {
+            notifyProducer(order);
+        }
+    }
+
+    /**
+     * Usado pelo cancelamento de evento em massa (EventCancellationConsumer) — não notifica por
+     * pedido individual. A notificação agregada (1 e-mail por comprador, 1 resumo pra produtora)
+     * é feita depois, de uma vez pro evento inteiro, por EventCancellationNotificationService.
+     */
+    public void refundForEventCancellation(Order order) {
+        doRefund(order);
+    }
+
+    private boolean doRefund(Order order) {
         try {
             String paymentReference = resolvePaymentReference(order);
             PaymentResult result = paymentGateway.refund(order.getId(), paymentReference, order.getTotalAmount());
@@ -52,11 +69,11 @@ public class RefundService {
             order.setStatus("REFUND_FAILED");
         }
         orderRepository.save(order);
-        notifyBuyer(order);
-        if ("REFUNDED".equals(order.getStatus())) {
-            notifyProducer(order);
+        boolean refunded = "REFUNDED".equals(order.getStatus());
+        if (refunded) {
             restockToActiveBatch(order);
         }
+        return refunded;
     }
 
     /**
