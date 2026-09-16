@@ -42,6 +42,7 @@ public class BatchService {
     private final BigDecimal asaasFixedFee;
     private final BigDecimal minCheckoutTotal;
     private final BigDecimal minPlatformMargin;
+    private final BigDecimal minViablePrice;
 
     public BatchService(BatchRepository batchRepository, TicketTypeService ticketTypeService,
                          TicketTypeRepository ticketTypeRepository, EventService eventService,
@@ -59,6 +60,21 @@ public class BatchService {
         this.asaasFixedFee = asaasFixedFee;
         this.minCheckoutTotal = minCheckoutTotal;
         this.minPlatformMargin = minPlatformMargin;
+        this.minViablePrice = computeMinViablePrice(serviceFeePercentage, asaasFixedFee, minCheckoutTotal, minPlatformMargin);
+    }
+
+    /**
+     * Só pra mostrar um número simples na mensagem de erro — a validação de verdade continua em
+     * requireViablePrice, sobre o preço específico digitado (essa conta aqui é o "pior caso" que
+     * resolve as duas regras pra cima, arredondado sempre pra cima pra nunca sugerir um valor que na
+     * prática ainda falha por causa de arredondamento).
+     */
+    private static BigDecimal computeMinViablePrice(BigDecimal serviceFeePercentage, BigDecimal asaasFixedFee,
+                                                      BigDecimal minCheckoutTotal, BigDecimal minPlatformMargin) {
+        BigDecimal feeRate = serviceFeePercentage.divide(BigDecimal.valueOf(100), 10, RoundingMode.HALF_UP);
+        BigDecimal minByMargin = asaasFixedFee.add(minPlatformMargin).divide(feeRate, 2, RoundingMode.CEILING);
+        BigDecimal minByCheckoutTotal = minCheckoutTotal.divide(BigDecimal.ONE.add(feeRate), 2, RoundingMode.CEILING);
+        return minByMargin.max(minByCheckoutTotal);
     }
 
     /**
@@ -77,11 +93,9 @@ public class BatchService {
         BigDecimal netMargin = serviceFee.subtract(asaasFixedFee);
         if (total.compareTo(minCheckoutTotal) < 0 || netMargin.compareTo(minPlatformMargin) < 0) {
             throw new ResponseStatusException(BAD_REQUEST,
-                    "Preço abaixo do mínimo viável — com a taxa de serviço atual, uma unidade desse "
-                            + "ingresso geraria uma cobrança que o gateway de pagamento recusa, ou uma margem "
-                            + "líquida praticamente nula pra plataforma (mínimo de " + minCheckoutTotal
-                            + " no total, e a taxa de serviço precisa superar a tarifa fixa da Asaas ("
-                            + asaasFixedFee + ") em pelo menos " + minPlatformMargin + "). Aumente o preço do lote.");
+                    "O valor mínimo por ingresso é R$" + minViablePrice.toPlainString().replace('.', ',')
+                            + " — abaixo disso a cobrança não é viável pro gateway de pagamento. Aumente o "
+                            + "preço do lote.");
         }
     }
 

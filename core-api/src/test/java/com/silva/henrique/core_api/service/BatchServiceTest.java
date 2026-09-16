@@ -80,7 +80,7 @@ class BatchServiceTest {
 
         assertThatThrownBy(() -> batchService.create(ticketTypeId, companyId, input))
                 .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("Preço abaixo do mínimo viável");
+                .hasMessageContaining("O valor mínimo por ingresso é R$29,90");
         verify(batchRepository, never()).save(any());
     }
 
@@ -104,7 +104,7 @@ class BatchServiceTest {
 
         assertThatThrownBy(() -> batchService.create(ticketTypeId, companyId, input))
                 .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("Preço abaixo do mínimo viável");
+                .hasMessageContaining("O valor mínimo por ingresso é R$29,90");
         verify(batchRepository, never()).save(any());
     }
 
