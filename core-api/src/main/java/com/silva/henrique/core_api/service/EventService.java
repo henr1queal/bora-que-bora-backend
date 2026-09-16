@@ -336,6 +336,11 @@ public class EventService {
             throw new ResponseStatusException(BAD_REQUEST,
                     "Vincule uma conta de pagamento (walletId) antes de publicar um evento.");
         }
+        if (company.getWalletVerifiedAt() == null) {
+            throw new ResponseStatusException(BAD_REQUEST,
+                    "Confirme que sua conta de pagamento recebe de verdade (pagamento de teste) antes de "
+                            + "publicar um evento — veja \"Testar recebimento\" na Área da produtora.");
+        }
     }
 
     private EventOutput toOutput(Event event) {

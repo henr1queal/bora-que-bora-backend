@@ -5,6 +5,7 @@ import com.silva.henrique.core_api.service.CompanyService;
 import com.silva.henrique.core_api.web.dto.CompanyInput;
 import com.silva.henrique.core_api.web.dto.CompanyOutput;
 import com.silva.henrique.core_api.web.dto.PaymentAccountInput;
+import com.silva.henrique.core_api.web.dto.WalletVerificationOutput;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -48,5 +49,17 @@ public class CompanyController {
     public ResponseEntity<CompanyOutput> linkPaymentAccount(@PathVariable UUID id,
                                                               @Valid @RequestBody PaymentAccountInput input) {
         return ResponseEntity.ok(companyService.linkPaymentAccount(id, CurrentUser.id(), input));
+    }
+
+    @PostMapping("/{id}/payment-account/test")
+    public ResponseEntity<WalletVerificationOutput> requestWalletVerification(@PathVariable UUID id) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(companyService.requestWalletVerification(id, CurrentUser.id()));
+    }
+
+    @GetMapping("/{id}/payment-account/test")
+    public ResponseEntity<WalletVerificationOutput> getLatestWalletVerification(@PathVariable UUID id) {
+        WalletVerificationOutput output = companyService.getLatestWalletVerification(id, CurrentUser.id());
+        return output == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(output);
     }
 }

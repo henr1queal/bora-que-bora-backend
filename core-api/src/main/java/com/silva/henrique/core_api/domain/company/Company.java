@@ -46,6 +46,13 @@ public class Company {
 
     private String asaasWalletId;
 
+    /**
+     * Nulo até um pagamento de teste confirmar que este walletId de fato recebe (ver
+     * WalletVerification/CompanyService.requestWalletVerification) — zerado sempre que o walletId
+     * muda, pra nunca ficar "verificado" pra um wallet diferente do atual.
+     */
+    private Instant walletVerifiedAt;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -68,6 +75,11 @@ public class Company {
 
     public void linkAsaasWallet(String walletId) {
         this.asaasWalletId = walletId;
+        this.walletVerifiedAt = null;
+    }
+
+    public void markWalletVerified() {
+        this.walletVerifiedAt = Instant.now();
     }
 
     public void softDelete() {

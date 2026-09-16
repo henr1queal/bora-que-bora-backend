@@ -10,5 +10,6 @@ public record CompanyOutput(
         String contactEmail,
         String contactPhone,
         String about,
-        String asaasWalletId) {
+        String asaasWalletId,
+        java.time.Instant walletVerifiedAt) {
 }

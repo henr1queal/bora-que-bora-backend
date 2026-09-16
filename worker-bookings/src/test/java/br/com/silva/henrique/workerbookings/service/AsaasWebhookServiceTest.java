@@ -1,10 +1,13 @@
 package br.com.silva.henrique.workerbookings.service;
 
 import br.com.silva.henrique.workerbookings.domain.BatchStockRepository;
+import br.com.silva.henrique.workerbookings.domain.CompanyWalletRepository;
 import br.com.silva.henrique.workerbookings.domain.Order;
 import br.com.silva.henrique.workerbookings.domain.OrderRepository;
 import br.com.silva.henrique.workerbookings.domain.User;
 import br.com.silva.henrique.workerbookings.domain.UserRepository;
+import br.com.silva.henrique.workerbookings.domain.WalletVerificationRepository;
+import br.com.silva.henrique.workerbookings.domain.WalletVerificationView;
 import br.com.silva.henrique.workerbookings.email.EmailService;
 import br.com.silva.henrique.workerbookings.payment.PaymentGateway;
 import br.com.silva.henrique.workerbookings.records.AsaasWebhookEventDTO;
@@ -51,6 +54,12 @@ class AsaasWebhookServiceTest {
 
     @Mock
     private OrderFailedProducer orderFailedProducer;
+
+    @Mock
+    private WalletVerificationRepository walletVerificationRepository;
+
+    @Mock
+    private CompanyWalletRepository companyWalletRepository;
 
     @InjectMocks
     private AsaasWebhookService webhookService;
@@ -137,5 +146,41 @@ class AsaasWebhookServiceTest {
 
         verify(orderRepository, never()).findByAsaasCheckoutId(anyString());
         verify(orderFailedProducer, never()).publish(any(), any(), anyInt());
+    }
+
+    @Test
+    void checkoutPaid_naoEhPedido_masEhTesteDeWalletId_confirmaVerificacao() {
+        UUID companyId = UUID.randomUUID();
+        UUID verificationId = UUID.randomUUID();
+        WalletVerificationView verification = new WalletVerificationView();
+        ReflectionTestUtils.setField(verification, "id", verificationId);
+        ReflectionTestUtils.setField(verification, "companyId", companyId);
+        ReflectionTestUtils.setField(verification, "walletIdSnapshot", "wallet-abc");
+        ReflectionTestUtils.setField(verification, "asaasCheckoutId", "checkout-789");
+
+        when(orderRepository.markPaidIfPending("checkout-789")).thenReturn(0);
+        when(walletVerificationRepository.markPaidIfAwaiting("checkout-789")).thenReturn(1);
+        when(walletVerificationRepository.findByAsaasCheckoutId("checkout-789")).thenReturn(Optional.of(verification));
+        when(paymentGateway.resolvePaymentId("checkout-789")).thenReturn("pay_test_1");
+        when(companyWalletRepository.markWalletVerifiedIfWalletMatches(companyId, "wallet-abc")).thenReturn(1);
+
+        webhookService.process(new AsaasWebhookEventDTO("evt_6", "CHECKOUT_PAID",
+                new AsaasWebhookEventDTO.Checkout("checkout-789", "PAID")));
+
+        verify(walletVerificationRepository).setPaymentReference(verificationId, "pay_test_1");
+        verify(companyWalletRepository).markWalletVerifiedIfWalletMatches(companyId, "wallet-abc");
+        verify(orderRepository, never()).findByAsaasCheckoutId(anyString());
+    }
+
+    @Test
+    void checkoutCanceled_naoEhPedido_masEhTesteDeWalletId_marcaFailed() {
+        when(orderRepository.markFailedIfPending("checkout-789")).thenReturn(0);
+        when(walletVerificationRepository.markFailedIfAwaiting("checkout-789")).thenReturn(1);
+
+        webhookService.process(new AsaasWebhookEventDTO("evt_7", "CHECKOUT_CANCELED",
+                new AsaasWebhookEventDTO.Checkout("checkout-789", "CANCELED")));
+
+        verify(walletVerificationRepository).markFailedIfAwaiting("checkout-789");
+        verify(orderRepository, never()).findByAsaasCheckoutId(anyString());
     }
 }

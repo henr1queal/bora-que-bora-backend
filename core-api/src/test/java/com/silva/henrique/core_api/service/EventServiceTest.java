@@ -161,6 +161,7 @@ class EventServiceTest {
         var company = new com.silva.henrique.core_api.domain.company.Company(
                 UUID.randomUUID(), "Produtora", null, "a@a.com", "1");
         company.linkAsaasWallet("wallet-123");
+        company.markWalletVerified();
         when(companyRepository.findById(companyId)).thenReturn(Optional.of(company));
         var ticketType = new com.silva.henrique.core_api.domain.tickettype.TicketType(event.getId(), "Pista", 0);
         ReflectionTestUtils.setField(ticketType, "id", UUID.randomUUID());
@@ -476,6 +477,7 @@ class EventServiceTest {
         var company = new com.silva.henrique.core_api.domain.company.Company(
                 UUID.randomUUID(), "Produtora", null, "a@a.com", "1");
         company.linkAsaasWallet("wallet-123");
+        company.markWalletVerified();
         when(companyRepository.findById(companyId)).thenReturn(Optional.of(company));
         var ticketType = new com.silva.henrique.core_api.domain.tickettype.TicketType(event.getId(), "Pista", 0);
         ReflectionTestUtils.setField(ticketType, "id", UUID.randomUUID());

@@ -56,9 +56,7 @@ public class AsaasPaymentGateway implements PaymentGateway {
                 orderId.toString(),
                 new AsaasCheckoutRequest.Callback(successUrl, cancelUrl, expiredUrl),
                 List.of(new AsaasCheckoutRequest.Item("Ingresso", description, 1, totalAmount)),
-                new AsaasCheckoutRequest.CustomerData(buyer.name(), buyer.cpfCnpj(), buyer.email(), buyer.phone(),
-                        buyer.address(), Integer.valueOf(buyer.addressNumber()), buyer.postalCode(), buyer.province(),
-                        viaCepClient.resolveIbgeCity(buyer.postalCode())),
+                buildCustomerData(buyer),
                 List.of(new AsaasCheckoutRequest.Split(producerWalletId, producerAmount)));
 
         try {
@@ -72,6 +70,21 @@ public class AsaasPaymentGateway implements PaymentGateway {
             throw new ResponseStatusException(BAD_GATEWAY,
                     "Falha ao criar checkout na Asaas: " + ex.getResponseBodyAsString(), ex);
         }
+    }
+
+    /**
+     * Sem buyer (teste de walletId iniciado pela produtora): não pré-preenche customerData, a
+     * própria página hospedada da Asaas pede os dados do pagador — comportamento assumido, não
+     * confirmado ao vivo em sandbox (ver ressalva da Fase K do plano); revisitar se a Asaas rejeitar
+     * o checkout sem customerData.
+     */
+    private AsaasCheckoutRequest.CustomerData buildCustomerData(BuyerData buyer) {
+        if (buyer == null) {
+            return null;
+        }
+        return new AsaasCheckoutRequest.CustomerData(buyer.name(), buyer.cpfCnpj(), buyer.email(), buyer.phone(),
+                buyer.address(), Integer.valueOf(buyer.addressNumber()), buyer.postalCode(), buyer.province(),
+                viaCepClient.resolveIbgeCity(buyer.postalCode()));
     }
 
     @Override
