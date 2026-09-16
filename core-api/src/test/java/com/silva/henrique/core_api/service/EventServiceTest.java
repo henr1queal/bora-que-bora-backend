@@ -407,6 +407,55 @@ class EventServiceTest {
     }
 
     @Test
+    void cancel_eventoJaCancelado_rejeitaComConflito() {
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId, Instant.now().plus(30, ChronoUnit.DAYS));
+        event.cancel();
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        assertThatThrownBy(() -> eventService.cancel(event.getId(), companyId))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("já está cancelado");
+    }
+
+    @Test
+    void cancel_eventoJaEncerrado_rejeitaComConflito() {
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId, Instant.now().plus(30, ChronoUnit.DAYS));
+        event.end();
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        assertThatThrownBy(() -> eventService.cancel(event.getId(), companyId))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("já encerrado");
+    }
+
+    @Test
+    void cancel_eventoJaComecou_rejeitaComConflito() {
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId, Instant.now().minus(1, ChronoUnit.HOURS));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+
+        assertThatThrownBy(() -> eventService.cancel(event.getId(), companyId))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("já começou");
+        assertThat(event.getStatus()).isNotEqualTo(EventStatus.CANCELLED);
+    }
+
+    @Test
+    void cancel_comIngressoJaValidadoNaPortaria_rejeitaComConflito() {
+        UUID companyId = UUID.randomUUID();
+        Event event = eventOf(companyId, Instant.now().plus(30, ChronoUnit.DAYS));
+        when(eventRepository.findById(event.getId())).thenReturn(Optional.of(event));
+        when(ticketService.hasUsedTicketForEvent(event.getId())).thenReturn(true);
+
+        assertThatThrownBy(() -> eventService.cancel(event.getId(), companyId))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("já existem ingressos validados");
+        assertThat(event.getStatus()).isNotEqualTo(EventStatus.CANCELLED);
+    }
+
+    @Test
     void uploadImage_comoRootSemSerDono_tambemFunciona() throws Exception {
         loginAs(UserRole.ROOT);
         Event event = eventOf(UUID.randomUUID(), Instant.now().plus(30, ChronoUnit.DAYS));

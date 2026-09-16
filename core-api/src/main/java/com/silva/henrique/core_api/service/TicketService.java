@@ -206,6 +206,11 @@ public class TicketService {
         ticketRepository.cancelAllByEventId(eventId);
     }
 
+    /** Se algum ingresso do evento já foi validado na portaria — usado por EventService pra barrar cancelamento. */
+    public boolean hasUsedTicketForEvent(UUID eventId) {
+        return ticketRepository.existsByEventIdAndStatus(eventId, TicketStatus.USED);
+    }
+
     /**
      * "Meus pedidos" do comprador — nunca mostra o clone de uma transferência aceita (esse ticket
      * agora pertence à conta de quem recebeu; ver listReceivedByHolder). O ticket original continua

@@ -249,10 +249,29 @@ public class EventService {
         return eventRepository.findByEndsAtBeforeAndEndedAtIsNull(now);
     }
 
+    /**
+     * Cancelar estorna em massa todo pedido PAID/PENDING do evento — perigoso demais pra liberar
+     * sem guarda depois que o evento já está de fato acontecendo (portão aberto, gente entrando).
+     * As checagens abaixo cobrem isso: evento que já começou usa "Encerrar evento", não cancelar.
+     */
     @Transactional
     public EventOutput cancel(UUID id, UUID currentUserCompanyId) {
         Event event = findOrThrow(id);
         requireOwnerOrRoot(event, currentUserCompanyId);
+        if (event.getStatus() == EventStatus.CANCELLED) {
+            throw new ResponseStatusException(CONFLICT, "Evento já está cancelado.");
+        }
+        if (event.getEndedAt() != null) {
+            throw new ResponseStatusException(CONFLICT, "Evento já encerrado — não é possível cancelar.");
+        }
+        if (Instant.now().isAfter(event.getStartsAt())) {
+            throw new ResponseStatusException(CONFLICT,
+                    "Não é possível cancelar um evento que já começou — use \"Encerrar evento\" se ele não vai continuar.");
+        }
+        if (ticketService.hasUsedTicketForEvent(event.getId())) {
+            throw new ResponseStatusException(CONFLICT,
+                    "Não é possível cancelar: já existem ingressos validados na portaria para este evento.");
+        }
         event.cancel();
         ticketService.cancelForEvent(event.getId());
         eventCancellationProducer.publish(event.getId());

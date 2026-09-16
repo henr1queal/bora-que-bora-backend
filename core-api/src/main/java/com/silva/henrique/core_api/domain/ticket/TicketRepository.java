@@ -24,6 +24,8 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID> {
 
     boolean existsByOrderIdAndStatus(UUID orderId, TicketStatus status);
 
+    boolean existsByEventIdAndStatus(UUID eventId, TicketStatus status);
+
     /** Update condicional — só valida se ainda estiver VALID. Retorno 0 = já usado, cancelado ou inexistente. */
     @Modifying
     @Query("update Ticket t set t.status = 'USED', t.usedAt = CURRENT_TIMESTAMP, t.usedByUserId = :usedByUserId " +
