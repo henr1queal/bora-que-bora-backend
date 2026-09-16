@@ -52,8 +52,12 @@ class ReservationServiceTest {
     }
 
     private CheckoutRequestDTO checkoutRequest(String reservationId, List<String> holderNames) {
+        return checkoutRequest(reservationId, holderNames, null);
+    }
+
+    private CheckoutRequestDTO checkoutRequest(String reservationId, List<String> holderNames, String couponCode) {
         return new CheckoutRequestDTO(reservationId, "Comprador Teste", "comprador@teste.com", "11144477735",
-                "82988887777", "Rua Teste", "10", "57000000", "Centro", holderNames);
+                "82988887777", "Rua Teste", "10", "57000000", "Centro", holderNames, couponCode, null);
     }
 
     private Map<Object, Object> holdOf(int quantity) {
@@ -102,6 +106,21 @@ class ReservationServiceTest {
         CheckoutMessageDTO message = (CheckoutMessageDTO) captor.getValue();
         assertThat(message.holderNames()).containsExactly("Ana Silva", "Bruno Costa");
         verify(redisTemplate).delete("reservation:" + reservationId);
+    }
+
+    @Test
+    void checkout_comCupom_repassaOCodigoNaMensagem() {
+        UUID userId = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        String reservationId = UUID.randomUUID().toString();
+        when(redisTemplate.opsForHash()).thenReturn(hashOperations);
+        when(hashOperations.entries("reservation:" + reservationId)).thenReturn(holdOf(2));
+
+        service().checkout(checkoutRequest(reservationId, List.of("Ana Silva", "Bruno Costa"), "PROMO10"), userId);
+
+        ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
+        verify(checkoutProducer).sendOrderToQueue(any(), captor.capture());
+        CheckoutMessageDTO message = (CheckoutMessageDTO) captor.getValue();
+        assertThat(message.couponCode()).isEqualTo("PROMO10");
     }
 
     @Test

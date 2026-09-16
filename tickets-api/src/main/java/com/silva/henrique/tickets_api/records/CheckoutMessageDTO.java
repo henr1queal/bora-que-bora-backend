@@ -18,5 +18,7 @@ public record CheckoutMessageDTO(
         String buyerAddressNumber,
         String buyerPostalCode,
         String buyerProvince,
-        List<String> holderNames) {
+        List<String> holderNames,
+        String couponCode,
+        String referrerCode) {
 }

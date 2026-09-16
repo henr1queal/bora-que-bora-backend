@@ -1,0 +1,2 @@
+ALTER TABLE orders ADD COLUMN coupon_code VARCHAR(40);
+ALTER TABLE orders ADD COLUMN discount_amount NUMERIC(10,2) NOT NULL DEFAULT 0;

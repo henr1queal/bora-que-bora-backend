@@ -4,10 +4,14 @@ import br.com.silva.henrique.workerbookings.domain.BatchStockRepository;
 import br.com.silva.henrique.workerbookings.domain.BatchStockView;
 import br.com.silva.henrique.workerbookings.domain.CompanyWalletRepository;
 import br.com.silva.henrique.workerbookings.domain.CompanyWalletView;
+import br.com.silva.henrique.workerbookings.domain.CouponRepository;
+import br.com.silva.henrique.workerbookings.domain.CouponView;
 import br.com.silva.henrique.workerbookings.domain.Order;
 import br.com.silva.henrique.workerbookings.domain.OrderRepository;
 import br.com.silva.henrique.workerbookings.domain.EventCompanyRepository;
 import br.com.silva.henrique.workerbookings.domain.EventCompanyView;
+import br.com.silva.henrique.workerbookings.domain.ReferrerRepository;
+import br.com.silva.henrique.workerbookings.domain.ReferrerView;
 import br.com.silva.henrique.workerbookings.payment.CheckoutSession;
 import br.com.silva.henrique.workerbookings.payment.PaymentGateway;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,6 +49,12 @@ class BookingConsumerTest {
     private CompanyWalletRepository companyWalletRepository;
 
     @Mock
+    private CouponRepository couponRepository;
+
+    @Mock
+    private ReferrerRepository referrerRepository;
+
+    @Mock
     private PaymentGateway paymentGateway;
 
     @Mock
@@ -59,7 +69,8 @@ class BookingConsumerTest {
     @BeforeEach
     void setUp() {
         consumer = new BookingConsumer(new ObjectMapper(), orderRepository, batchStockRepository,
-                eventCompanyRepository, companyWalletRepository, paymentGateway, orderFailedProducer, BigDecimal.TEN);
+                eventCompanyRepository, companyWalletRepository, couponRepository, referrerRepository,
+                paymentGateway, orderFailedProducer, BigDecimal.TEN);
 
         eventId = UUID.randomUUID();
         batchId = UUID.randomUUID();
@@ -89,6 +100,16 @@ class BookingConsumerTest {
     }
 
     private String checkoutMessage(UUID reservationId) {
+        return checkoutMessage(reservationId, null, null);
+    }
+
+    private String checkoutMessage(UUID reservationId, String couponCode) {
+        return checkoutMessage(reservationId, couponCode, null);
+    }
+
+    private String checkoutMessage(UUID reservationId, String couponCode, String referrerCode) {
+        String couponJson = couponCode == null ? "null" : "\"" + couponCode + "\"";
+        String referrerJson = referrerCode == null ? "null" : "\"" + referrerCode + "\"";
         return """
                 {
                   "orderRequestId": "%s",
@@ -105,9 +126,21 @@ class BookingConsumerTest {
                   "buyerAddressNumber": "10",
                   "buyerPostalCode": "57000000",
                   "buyerProvince": "Centro",
-                  "holderNames": ["Fulano de Tal", "Ciclana de Tal"]
+                  "holderNames": ["Fulano de Tal", "Ciclana de Tal"],
+                  "couponCode": %s,
+                  "referrerCode": %s
                 }
-                """.formatted(reservationId, eventId, UUID.randomUUID(), batchId, UUID.randomUUID());
+                """.formatted(reservationId, eventId, UUID.randomUUID(), batchId, UUID.randomUUID(), couponJson,
+                referrerJson);
+    }
+
+    private CouponView couponOf(UUID id, String code, String discountType, BigDecimal discountValue) {
+        CouponView coupon = new CouponView();
+        ReflectionTestUtils.setField(coupon, "id", id);
+        ReflectionTestUtils.setField(coupon, "code", code);
+        ReflectionTestUtils.setField(coupon, "discountType", discountType);
+        ReflectionTestUtils.setField(coupon, "discountValue", discountValue);
+        return coupon;
     }
 
     @Test
@@ -135,6 +168,101 @@ class BookingConsumerTest {
         org.mockito.Mockito.verify(paymentGateway)
                 .createCheckout(any(), any(), any(), any(), any(), descriptionCaptor.capture());
         assertThat(descriptionCaptor.getValue()).isEqualTo("2x ingresso — Show Teste");
+    }
+
+    @Test
+    void checkoutComCupomPercentualValido_aplicaDescontoNoSplitEIncrementaUso() {
+        UUID reservationId = UUID.randomUUID();
+        UUID couponId = UUID.randomUUID();
+        when(orderRepository.findBySourceReservationId(reservationId)).thenReturn(Optional.empty());
+        when(batchStockRepository.findById(batchId)).thenReturn(Optional.of(batchOf(batchId, BigDecimal.TEN)));
+        when(eventCompanyRepository.findById(eventId)).thenReturn(Optional.of(eventOf(eventId, companyId)));
+        when(companyWalletRepository.findById(companyId)).thenReturn(Optional.of(walletOf(companyId, "wallet-123")));
+        when(couponRepository.findByEventIdAndCodeIgnoreCaseAndActiveTrue(eventId, "PROMO10"))
+                .thenReturn(Optional.of(couponOf(couponId, "PROMO10", "PERCENTAGE", BigDecimal.TEN)));
+        when(couponRepository.incrementUsesIfAvailable(couponId)).thenReturn(1);
+        when(paymentGateway.createCheckout(any(), any(), any(), any(), any(), any()))
+                .thenReturn(new CheckoutSession("checkout-abc", "https://sandbox.asaas.com/checkout/abc"));
+
+        consumer.consumeMessage(checkoutMessage(reservationId, "PROMO10"));
+
+        var captor = org.mockito.ArgumentCaptor.forClass(Order.class);
+        org.mockito.Mockito.verify(orderRepository).save(captor.capture());
+        Order saved = captor.getValue();
+        // subtotal = 10 * 2 = 20; desconto 10% = 2; base descontada = 18; taxa 10% de 18 = 1.80; total = 19.80
+        assertThat(saved.getSubtotalAmount()).isEqualByComparingTo("20");
+        assertThat(saved.getDiscountAmount()).isEqualByComparingTo("2");
+        assertThat(saved.getServiceFeeAmount()).isEqualByComparingTo("1.80");
+        assertThat(saved.getTotalAmount()).isEqualByComparingTo("19.80");
+        assertThat(saved.getCouponCode()).isEqualTo("PROMO10");
+
+        var producerAmountCaptor = org.mockito.ArgumentCaptor.forClass(BigDecimal.class);
+        org.mockito.Mockito.verify(paymentGateway)
+                .createCheckout(any(), any(), producerAmountCaptor.capture(), any(), any(), any());
+        assertThat(producerAmountCaptor.getValue()).isEqualByComparingTo("18");
+    }
+
+    @Test
+    void checkoutComCupomInvalido_seguirSemDescontoSemQuebrar() {
+        UUID reservationId = UUID.randomUUID();
+        when(orderRepository.findBySourceReservationId(reservationId)).thenReturn(Optional.empty());
+        when(batchStockRepository.findById(batchId)).thenReturn(Optional.of(batchOf(batchId, BigDecimal.TEN)));
+        when(eventCompanyRepository.findById(eventId)).thenReturn(Optional.of(eventOf(eventId, companyId)));
+        when(companyWalletRepository.findById(companyId)).thenReturn(Optional.of(walletOf(companyId, "wallet-123")));
+        when(couponRepository.findByEventIdAndCodeIgnoreCaseAndActiveTrue(eventId, "INEXISTENTE"))
+                .thenReturn(Optional.empty());
+        when(paymentGateway.createCheckout(any(), any(), any(), any(), any(), any()))
+                .thenReturn(new CheckoutSession("checkout-abc", "https://sandbox.asaas.com/checkout/abc"));
+
+        consumer.consumeMessage(checkoutMessage(reservationId, "INEXISTENTE"));
+
+        var captor = org.mockito.ArgumentCaptor.forClass(Order.class);
+        org.mockito.Mockito.verify(orderRepository).save(captor.capture());
+        Order saved = captor.getValue();
+        assertThat(saved.getStatus()).isEqualTo("PENDING");
+        assertThat(saved.getCouponCode()).isNull();
+        assertThat(saved.getDiscountAmount()).isEqualByComparingTo("0");
+        assertThat(saved.getTotalAmount()).isEqualByComparingTo("22");
+    }
+
+    @Test
+    void checkoutComCodigoDeDivulgadorValido_atribuiReferrerIdAoPedido() {
+        UUID reservationId = UUID.randomUUID();
+        UUID referrerId = UUID.randomUUID();
+        when(orderRepository.findBySourceReservationId(reservationId)).thenReturn(Optional.empty());
+        when(batchStockRepository.findById(batchId)).thenReturn(Optional.of(batchOf(batchId, BigDecimal.TEN)));
+        when(eventCompanyRepository.findById(eventId)).thenReturn(Optional.of(eventOf(eventId, companyId)));
+        when(companyWalletRepository.findById(companyId)).thenReturn(Optional.of(walletOf(companyId, "wallet-123")));
+        ReferrerView referrer = new ReferrerView();
+        ReflectionTestUtils.setField(referrer, "id", referrerId);
+        when(referrerRepository.findByEventIdAndCodeIgnoreCaseAndActiveTrue(eventId, "DIVULGA1"))
+                .thenReturn(Optional.of(referrer));
+        when(paymentGateway.createCheckout(any(), any(), any(), any(), any(), any()))
+                .thenReturn(new CheckoutSession("checkout-abc", "https://sandbox.asaas.com/checkout/abc"));
+
+        consumer.consumeMessage(checkoutMessage(reservationId, null, "DIVULGA1"));
+
+        var captor = org.mockito.ArgumentCaptor.forClass(Order.class);
+        org.mockito.Mockito.verify(orderRepository).save(captor.capture());
+        assertThat(captor.getValue().getReferrerId()).isEqualTo(referrerId);
+    }
+
+    @Test
+    void checkoutSemCodigoDeDivulgador_naoAtribuiReferrerId() {
+        UUID reservationId = UUID.randomUUID();
+        when(orderRepository.findBySourceReservationId(reservationId)).thenReturn(Optional.empty());
+        when(batchStockRepository.findById(batchId)).thenReturn(Optional.of(batchOf(batchId, BigDecimal.TEN)));
+        when(eventCompanyRepository.findById(eventId)).thenReturn(Optional.of(eventOf(eventId, companyId)));
+        when(companyWalletRepository.findById(companyId)).thenReturn(Optional.of(walletOf(companyId, "wallet-123")));
+        when(paymentGateway.createCheckout(any(), any(), any(), any(), any(), any()))
+                .thenReturn(new CheckoutSession("checkout-abc", "https://sandbox.asaas.com/checkout/abc"));
+
+        consumer.consumeMessage(checkoutMessage(reservationId));
+
+        var captor = org.mockito.ArgumentCaptor.forClass(Order.class);
+        org.mockito.Mockito.verify(orderRepository).save(captor.capture());
+        assertThat(captor.getValue().getReferrerId()).isNull();
+        org.mockito.Mockito.verifyNoInteractions(referrerRepository);
     }
 
     @Test

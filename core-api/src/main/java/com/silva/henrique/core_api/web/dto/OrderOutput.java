@@ -23,5 +23,7 @@ public record OrderOutput(
         String buyerName,
         String buyerEmail,
         Instant createdAt,
-        Integer refundCutoffHours) {
+        Integer refundCutoffHours,
+        String couponCode,
+        BigDecimal discountAmount) {
 }

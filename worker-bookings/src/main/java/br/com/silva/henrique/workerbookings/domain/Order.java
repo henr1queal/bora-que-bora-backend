@@ -76,6 +76,16 @@ public class Order {
     @Column(name = "holder_names")
     private String holderNamesJson;
 
+    @Column(name = "coupon_code")
+    private String couponCode;
+
+    @Column(name = "discount_amount", nullable = false)
+    private BigDecimal discountAmount = BigDecimal.ZERO;
+
+    /** Nulo = compra sem link de divulgador. Setado via setter (não no construtor — sem repasse automático, só atribuição). */
+    @Column(name = "referrer_id")
+    private UUID referrerId;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -86,6 +96,15 @@ public class Order {
                  int quantity, BigDecimal unitPrice, BigDecimal subtotalAmount, BigDecimal serviceFeeAmount,
                  BigDecimal totalAmount, String status, String asaasCheckoutId, String paymentUrl,
                  String buyerCpfCnpj, String holderNamesJson) {
+        this(sourceReservationId, eventId, ticketTypeId, batchId, buyerUserId, quantity, unitPrice, subtotalAmount,
+                serviceFeeAmount, totalAmount, status, asaasCheckoutId, paymentUrl, buyerCpfCnpj, holderNamesJson,
+                null, BigDecimal.ZERO);
+    }
+
+    public Order(UUID sourceReservationId, UUID eventId, UUID ticketTypeId, UUID batchId, UUID buyerUserId,
+                 int quantity, BigDecimal unitPrice, BigDecimal subtotalAmount, BigDecimal serviceFeeAmount,
+                 BigDecimal totalAmount, String status, String asaasCheckoutId, String paymentUrl,
+                 String buyerCpfCnpj, String holderNamesJson, String couponCode, BigDecimal discountAmount) {
         this.sourceReservationId = sourceReservationId;
         this.eventId = eventId;
         this.ticketTypeId = ticketTypeId;
@@ -101,6 +120,8 @@ public class Order {
         this.paymentUrl = paymentUrl;
         this.buyerCpfCnpj = buyerCpfCnpj;
         this.holderNamesJson = holderNamesJson;
+        this.couponCode = couponCode;
+        this.discountAmount = discountAmount;
     }
 
     @PrePersist

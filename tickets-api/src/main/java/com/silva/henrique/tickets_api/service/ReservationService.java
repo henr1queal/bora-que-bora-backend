@@ -139,7 +139,9 @@ public class ReservationService {
                 request.buyerAddressNumber(),
                 request.buyerPostalCode(),
                 request.buyerProvince(),
-                request.holderNames());
+                request.holderNames(),
+                request.couponCode(),
+                request.referrerCode());
 
         checkoutProducer.sendOrderToQueue((String) hold.get("eventId"), message);
 

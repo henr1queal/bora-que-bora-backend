@@ -7,5 +7,7 @@ public record EventStatsOutput(
         long ordersPaid,
         long ordersPending,
         BigDecimal amountReceived,
-        BigDecimal amountPending) {
+        BigDecimal amountPending,
+        long ordersWithCoupon,
+        BigDecimal totalDiscountAmount) {
 }

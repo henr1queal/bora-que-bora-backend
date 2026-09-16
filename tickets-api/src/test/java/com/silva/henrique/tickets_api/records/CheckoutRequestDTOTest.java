@@ -17,7 +17,7 @@ class CheckoutRequestDTOTest {
 
     private CheckoutRequestDTO withHolderNames(List<String> holderNames) {
         return new CheckoutRequestDTO("res-1", "Comprador Teste", "comprador@teste.com", "11144477735",
-                "82999999999", "Rua X", "100", "57000000", "Centro", holderNames);
+                "82999999999", "Rua X", "100", "57000000", "Centro", holderNames, null, null);
     }
 
     @Test

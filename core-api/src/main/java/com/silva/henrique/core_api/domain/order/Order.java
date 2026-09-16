@@ -70,6 +70,15 @@ public class Order {
     @Column(name = "holder_names")
     private String holderNamesJson;
 
+    @Column(name = "coupon_code")
+    private String couponCode;
+
+    @Column(name = "discount_amount")
+    private BigDecimal discountAmount;
+
+    @Column(name = "referrer_id")
+    private UUID referrerId;
+
     @Column(name = "created_at")
     private Instant createdAt;
 }

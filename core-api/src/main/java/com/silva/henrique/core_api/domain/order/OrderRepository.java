@@ -69,4 +69,26 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
         BigDecimal getPlatformProfitSum();
         BigDecimal getGrossRevenueSum();
     }
+
+    /** Estatística de cupom — só pedidos PAID contam (é venda de verdade, não tentativa). */
+    @Query("select count(o) from Order o where o.eventId = :eventId and o.status = 'PAID' and o.couponCode is not null")
+    long countPaidOrdersWithCoupon(@Param("eventId") UUID eventId);
+
+    @Query("select coalesce(sum(o.discountAmount), 0) from Order o where o.eventId = :eventId and o.status = 'PAID'")
+    BigDecimal sumDiscountForPaidOrders(@Param("eventId") UUID eventId);
+
+    /**
+     * Comissão de divulgador — só pedidos PAID contam. O percentual em si (variável por
+     * divulgador) é aplicado depois, em Java (ReferrerService), sobre subtotalSum aqui agregado.
+     */
+    @Query("select o.referrerId as referrerId, count(o) as orderCount, coalesce(sum(o.subtotalAmount), 0) as subtotalSum " +
+            "from Order o where o.eventId = :eventId and o.status = 'PAID' and o.referrerId is not null " +
+            "group by o.referrerId")
+    List<ReferrerStatsRow> aggregateReferrerStatsByEventId(@Param("eventId") UUID eventId);
+
+    interface ReferrerStatsRow {
+        UUID getReferrerId();
+        Long getOrderCount();
+        BigDecimal getSubtotalSum();
+    }
 }

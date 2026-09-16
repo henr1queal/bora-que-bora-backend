@@ -21,5 +21,7 @@ public record CheckoutRequestDTO(
             @NotBlank(message = "holderNames cannot contain blank names.")
             @Pattern(regexp = "^\\S+(\\s+\\S+)+$", message = "Informe nome e sobrenome para cada titular.")
             String
-        > holderNames) {
+        > holderNames,
+        String couponCode,
+        String referrerCode) {
 }
