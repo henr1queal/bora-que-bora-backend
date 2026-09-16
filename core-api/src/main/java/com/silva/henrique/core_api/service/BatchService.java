@@ -94,7 +94,7 @@ public class BatchService {
         if (total.compareTo(minCheckoutTotal) < 0 || netMargin.compareTo(minPlatformMargin) < 0) {
             throw new ResponseStatusException(BAD_REQUEST,
                     "O valor mínimo por ingresso é R$" + minViablePrice.toPlainString().replace('.', ',')
-                            + " — abaixo disso a cobrança não é viável pro gateway de pagamento. Aumente o "
+                            + " — aumente o "
                             + "preço do lote.");
         }
     }
